@@ -21,6 +21,7 @@ from nexus.core.warden.prompt import prompt_approval
 from nexus.core.review.reviewer import perform_review
 from nexus.core.memory import Memory
 from nexus.core.missions import MissionStore
+from nexus.core.swarm.contracts import validate_mission_plan
 from nexus.agents import REGISTRY
 
 console = Console()
@@ -49,6 +50,21 @@ def execute_swarm_plan(
     mem = Memory(root) if (root / ".nexus").exists() else None
     mission_store = MissionStore(root)
     mission_store.save_plan(plan, status="running")
+
+    contract_issues = validate_mission_plan(plan)
+    if contract_issues:
+        summary = "Plan rejected before agent execution: " + " ".join(contract_issues)
+        console.print(f"[bold red]✗ Plan validation failed:[/bold red] {summary}")
+        result = SwarmResult(
+            mission_id=plan.mission_id,
+            status=StepStatus.failed,
+            steps_completed=0,
+            total_steps=len(plan.steps),
+            handoffs_logged=0,
+            summary=summary,
+        )
+        mission_store.save_result(result)
+        return result
 
     completed_count = 0
     handoffs_count = 0

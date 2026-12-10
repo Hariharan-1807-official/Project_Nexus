@@ -98,8 +98,6 @@ def _decompose_with_llm(mission_id: str, goal: str, context: dict, api_key: str)
         steps: list[TaskStep] = []
         for i, s in enumerate(parsed.get("steps", []), 1):
             agent = s.get("preferred_agent", "codex").lower()
-            if agent not in ("codex", "antigravity", "kiro", "cursor"):
-                agent = "codex"
             
             try:
                 cat = ActionCategory(s.get("action_category", "execute_commands"))
