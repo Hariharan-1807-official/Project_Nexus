@@ -9,6 +9,7 @@ from nexus.core.research import (
     list_research,
     save_research,
     set_trusted_sources,
+    source_freshness,
     update_proposal_status,
 )
 from nexus.core.scaffold import init_project
@@ -97,8 +98,33 @@ def test_proposal_decision_is_auditable_and_does_not_apply_changes(tmp_path):
     updated = update_proposal_status(tmp_path, "proposal-review", ProposalStatus.accepted)
 
     assert updated.proposals[0].status == ProposalStatus.accepted
+    assert len(updated.proposals[0].decisions) == 1
+    assert updated.proposals[0].decisions[0].decided_on == date.today()
+    decision_log = tmp_path / ".nexus/research/proposal-decisions.jsonl"
+    first_event = decision_log.read_text(encoding="utf-8")
+    update_proposal_status(tmp_path, "proposal-review", ProposalStatus.rejected, note="Reconsidered after follow-up")
+    events = decision_log.read_text(encoding="utf-8").splitlines()
+    assert len(events) == 2
+    assert events[0] + "\n" == first_event
+    assert '"status": "rejected"' in events[1]
     assert (tmp_path / "README.md").read_text(encoding="utf-8") == "unchanged"
     assert before == len("unchanged")
+
+
+def test_source_freshness_marks_old_sources(tmp_path):
+    set_trusted_sources(tmp_path, ["python.org"])
+    record = save_research(
+        tmp_path,
+        sources=[ResearchSource(
+            url="https://docs.python.org/3/library/venv.html",
+            title="venv docs",
+            retrieved_on=date(2024, 1, 1),
+            domain="docs.python.org",
+        )],
+        findings=[ResearchFinding(summary="A finding")],
+    )
+
+    assert list(source_freshness(record, max_age_days=90, today=date(2026, 12, 10)).values()) == [True]
 
 
 def test_research_cli_requires_trusted_domain(tmp_path):

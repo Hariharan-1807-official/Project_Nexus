@@ -5,12 +5,13 @@ from __future__ import annotations
 import json
 import re
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
 
 from nexus.models.research import (
     ProposalStatus,
+    ProposalDecision,
     ResearchFinding,
     ResearchProposal,
     ResearchRecord,
@@ -95,18 +96,56 @@ def list_research(root: Path) -> list[ResearchRecord]:
     return records
 
 
-def update_proposal_status(root: Path, proposal_id: str, status: ProposalStatus) -> ResearchRecord:
+def source_freshness(record: ResearchRecord, max_age_days: int = 180, today: date | None = None) -> dict[str, bool]:
+    """Map each source URL to whether its recorded retrieval date has expired."""
+    if max_age_days < 1:
+        raise ValueError("max_age_days must be positive")
+    current = today or date.today()
+    cutoff = current - timedelta(days=max_age_days)
+    return {str(source.url): source.retrieved_on < cutoff for source in record.sources}
+
+
+def update_proposal_status(
+    root: Path,
+    proposal_id: str,
+    status: ProposalStatus,
+    note: str = "",
+) -> ResearchRecord:
     for record in list_research(root):
         updated = False
         for index, proposal in enumerate(record.proposals):
             if proposal.proposal_id == proposal_id:
-                record.proposals[index] = proposal.model_copy(update={"status": status})
+                decision = ProposalDecision(status=status, decided_on=date.today(), note=note)
+                record.proposals[index] = proposal.model_copy(
+                    update={"status": status, "decisions": [*proposal.decisions, decision]}
+                )
                 updated = True
         if updated:
             _, records_dir = _library_paths(root)
+            _append_decision_event(root, record.research_id, proposal_id, status, note)
             (records_dir / f"{record.research_id}.json").write_text(
                 record.model_dump_json(indent=2) + "\n",
                 encoding="utf-8",
             )
             return record
     raise KeyError(f"Unknown research proposal: {proposal_id}")
+
+
+def _append_decision_event(
+    root: Path,
+    research_id: str,
+    proposal_id: str,
+    status: ProposalStatus,
+    note: str,
+) -> None:
+    _, records_dir = _library_paths(root)
+    events_path = records_dir.parent / "proposal-decisions.jsonl"
+    event = {
+        "research_id": research_id,
+        "proposal_id": proposal_id,
+        "status": status.value,
+        "decided_on": date.today().isoformat(),
+        "note": note,
+    }
+    with events_path.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(event, ensure_ascii=False) + "\n")

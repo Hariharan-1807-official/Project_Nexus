@@ -169,6 +169,7 @@ def init_project(project_root: Path) -> tuple[bool, list[str]]:
     for rel_path, content in _DEFAULT_FILES.items():
         target = project_root / rel_path
         if not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
             if content is None:
                 target.touch()
             else:

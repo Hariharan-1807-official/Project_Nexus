@@ -34,6 +34,13 @@ class ResearchProposal(BaseModel):
     rationale: str = Field(min_length=1, max_length=2000)
     suggested_change: str = Field(min_length=1, max_length=4000)
     source_urls: list[HttpUrl] = Field(min_length=1)
+    decisions: list["ProposalDecision"] = Field(default_factory=list)
+
+
+class ProposalDecision(BaseModel):
+    status: ProposalStatus
+    decided_on: date
+    note: str = ""
 
 
 class ResearchRecord(BaseModel):

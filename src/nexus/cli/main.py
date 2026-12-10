@@ -332,8 +332,10 @@ def research_list(path: Optional[Path] = typer.Option(None, "--path", help="Proj
         return
     for record in records:
         console.print(f"\n[bold cyan]{record.research_id}[/bold cyan] — {record.created_on}")
+        stale = source_freshness(record)
         for source in record.sources:
-            console.print(f"  Source ({source.retrieved_on}): {source.title} — {source.url}")
+            freshness = " [yellow](stale; refresh source)[/yellow]" if stale.get(str(source.url)) else ""
+            console.print(f"  Source ({source.retrieved_on}): {source.title} — {source.url}{freshness}")
         for finding in record.findings:
             console.print(f"  Finding: {finding.summary}")
             if finding.relevance:
