@@ -65,6 +65,18 @@ nexus project-create "Tiny Ledger API" -d "Expose a small HTTP service" -o .\tin
 
 The maintained `python-cli` template includes an installable CLI, while `python-api` includes a standard-library HTTP health endpoint and a real ephemeral-port smoke test. Both include `pyproject.toml`, README, `.gitignore`, persisted brief, architecture proposal, an initial Nexus project context scan, and a pytest check. Each generated test suite runs successfully without external runtime packages. Nexus does not install dependencies or initialize Git automatically.
 
+### Research library (initial local workflow)
+
+Configure trusted domains, record findings copied from official documentation/release notes/advisories, and list the source-linked research history. Research entry is manual in this slice; Nexus does not fetch pages or crawl the web automatically. Records live in `.nexus/research/records/` and the domain allowlist lives in `.nexus/research/trusted-sources.json`.
+
+```powershell
+nexus research-sources docs.python.org python.org
+nexus research-add --url https://docs.python.org/3/library/venv.html --title "Python virtual environments" --summary "Virtual environments isolate project dependencies." --topic python --relevance "Starter setup guidance" --path .
+nexus research-list --path .
+```
+
+An optional proposal can be attached with `--proposal-title`, `--proposal`, and `--rationale` together. Review it with `nexus research-proposal <proposal-id> accepted` or `rejected`. Acceptance records the decision only; it never changes templates or policy automatically.
+
 Creates:
 ```
 .nexus/

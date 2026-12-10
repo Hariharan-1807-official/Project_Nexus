@@ -22,6 +22,7 @@ _REQUIRED_DIRS = [
     ".nexus/tasks",
     ".nexus/memory",
     ".nexus/config",
+    ".nexus/research/records",
 ]
 
 # Files that are created only when they don't already exist.
@@ -137,6 +138,9 @@ _DEFAULT_FILES: dict[str, object] = {
     },
     ".nexus/config/checks.json": {
         "checks": [],
+    },
+    ".nexus/research/trusted-sources.json": {
+        "trusted_domains": [],
     },
 }
 

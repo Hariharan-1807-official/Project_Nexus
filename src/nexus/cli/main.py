@@ -263,6 +263,100 @@ def project_create(
     console.print(f"\n[green]✓[/green] Created {len(created)} files. Run the setup commands above when ready.")
 
 
+@app.command("research-sources")
+def research_sources(
+    domains: list[str] = typer.Argument(..., help="Trusted HTTPS source domains; replaces the allowlist"),
+    path: Optional[Path] = typer.Option(None, "--path", help="Project root"),
+) -> None:
+    """Configure domains that may be cited by Nexus research records."""
+    root = _resolve_root(path)
+    try:
+        configured = set_trusted_sources(root, domains)
+    except ValueError as exc:
+        console.print(f"[red]✗[/red] {exc}")
+        raise typer.Exit(2)
+    console.print("Trusted research domains:")
+    for domain in configured:
+        console.print(f"  [green]•[/green] {domain}")
+
+
+@app.command("research-add")
+def research_add(
+    url: str = typer.Option(..., "--url", help="HTTPS URL from a configured trusted domain"),
+    title: str = typer.Option(..., "--title", help="Source page title"),
+    summary: str = typer.Option(..., "--summary", help="Dated research finding summary"),
+    topic: list[str] = typer.Option([], "--topic", help="Research topic (repeat option)"),
+    relevance: str = typer.Option("", "--relevance", help="Why this finding matters to Nexus"),
+    proposal_title: Optional[str] = typer.Option(None, "--proposal-title", help="Optional recommendation title"),
+    proposal: Optional[str] = typer.Option(None, "--proposal", help="Optional proposed change; never auto-applied"),
+    rationale: Optional[str] = typer.Option(None, "--rationale", help="Reason for the proposed change"),
+    path: Optional[Path] = typer.Option(None, "--path", help="Project root"),
+) -> None:
+    """Record a trusted source and a finding, optionally with a reviewable proposal."""
+    root = _resolve_root(path)
+    if not is_trusted_source(root, url):
+        console.print("[red]✗[/red] Source URL must use HTTPS and match a configured trusted domain.")
+        raise typer.Exit(2)
+    proposals = []
+    if proposal_title or proposal or rationale:
+        if not proposal_title or not proposal or not rationale:
+            console.print("[red]✗[/red] A proposal requires --proposal-title, --proposal, and --rationale together.")
+            raise typer.Exit(2)
+        proposals = [ResearchProposal(
+            proposal_id="proposal-" + os.urandom(5).hex(),
+            created_on=__import__("datetime").date.today(),
+            title=proposal_title,
+            rationale=rationale,
+            suggested_change=proposal,
+            source_urls=[url],
+        )]
+    try:
+        record = save_research(
+            root,
+            sources=[ResearchSource(url=url, title=title, retrieved_on=__import__("datetime").date.today(), domain=url.split("/")[2])],
+            findings=[ResearchFinding(summary=summary, topics=topic, relevance=relevance)],
+            proposals=proposals,
+        )
+    except (ValueError, OSError) as exc:
+        console.print(f"[red]✗[/red] Could not save research: {exc}")
+        raise typer.Exit(2)
+    console.print(f"[green]✓[/green] Saved {record.research_id} with {len(record.sources)} source(s) and {len(record.proposals)} proposal(s).")
+
+
+@app.command("research-list")
+def research_list(path: Optional[Path] = typer.Option(None, "--path", help="Project root")) -> None:
+    """List source-linked research findings and proposal states."""
+    records = list_research(_resolve_root(path))
+    if not records:
+        console.print("No research records yet.")
+        return
+    for record in records:
+        console.print(f"\n[bold cyan]{record.research_id}[/bold cyan] — {record.created_on}")
+        for source in record.sources:
+            console.print(f"  Source ({source.retrieved_on}): {source.title} — {source.url}")
+        for finding in record.findings:
+            console.print(f"  Finding: {finding.summary}")
+            if finding.relevance:
+                console.print(f"    Relevance: {finding.relevance}")
+        for item in record.proposals:
+            console.print(f"  Proposal {item.proposal_id} [{item.status.value}]: {item.title}")
+
+
+@app.command("research-proposal")
+def research_proposal(
+    proposal_id: str = typer.Argument(..., help="Proposal ID from `nexus research-list`"),
+    decision: ProposalStatus = typer.Argument(..., help="Record human decision: accepted or rejected"),
+    path: Optional[Path] = typer.Option(None, "--path", help="Project root"),
+) -> None:
+    """Record a human decision for a proposal; acceptance does not auto-apply it."""
+    try:
+        record = update_proposal_status(_resolve_root(path), proposal_id, decision)
+    except KeyError as exc:
+        console.print(f"[red]✗[/red] {exc}")
+        raise typer.Exit(2)
+    console.print(f"[green]✓[/green] Proposal {proposal_id} marked {decision.value}; record {record.research_id} updated.")
+
+
 # ---------------------------------------------------------------------------
 # nexus agents  — Phase 2: live status via adapter registry
 # ---------------------------------------------------------------------------

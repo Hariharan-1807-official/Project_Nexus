@@ -54,9 +54,9 @@ The first slices add a validated and persisted project brief, `nexus project-cre
 
 **Exit criteria:** A user can create a starter project from a brief, understand its chosen structure, run its documented checks, and resume the setup mission.
 
-## Phase 5 — Researcher and learning library
+## Phase 5 — Researcher and learning library (in progress)
 
-Allow the user to configure trusted sources such as official documentation, release notes, and security advisories. Save findings with URLs, dates, topics, and relevance. Have the researcher propose updates to guidance or templates for review; never silently rewrite policy or existing projects.
+Initial local workflow implemented: configure trusted HTTPS domains; manually record source-linked findings with retrieval dates, topics, and relevance; list research records; and record accepted/rejected proposal decisions. Records are project-local and proposals never silently change templates or policy. Next: bounded web fetching, durable user-level research across projects, and source freshness checks.
 
 **Exit criteria:** Every accepted recommendation is source-linked, reviewable, versioned, and reversible; research storage is separate from project-specific decisions.
 
