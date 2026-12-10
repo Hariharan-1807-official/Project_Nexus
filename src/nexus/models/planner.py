@@ -44,6 +44,7 @@ class MissionPlan(BaseModel):
     execution_baseline_captured: bool = False
     baseline_changed_paths: list[str] = Field(default_factory=list)
     baseline_path_fingerprints: dict[str, str] = Field(default_factory=dict)
+    baseline_check_config_fingerprint: Optional[str] = None
 
 
 class VerificationCheck(BaseModel):

@@ -38,9 +38,13 @@ Define stable adapter contracts for invocation, capabilities, cancellation, time
 
 Capture dirty paths before the first agent runs, report only newly changed files as mission evidence, identify overlap with pre-existing edits, run a whitespace diff check, and block a green result when source changes were expected but cannot be attributed or verified. Persist the evidence in the mission result. Skip peer review when attributable diff evidence is unavailable.
 
-### 3B — Configured checks and evidence-linked review (next)
+### 3B — Configured project checks (implemented)
 
-Run project-configured checks through explicit Warden boundaries. Make reviews cite concrete files and lines. Represent unavailable checks and reviews as such, never as approval. Add optional security and dependency checks.
+Run project-configured argument-list commands through Warden, with explicit timeouts and outcomes. The check file is fingerprinted before agent execution, so agents cannot change the commands and have Nexus run them automatically. Missing or failed checks block a green source-changing mission result.
+
+### 3C — Evidence-linked review (next)
+
+Make reviews cite concrete changed files and lines. Exclude pre-existing local edits from the review input. Represent unavailable reviews as such, never as approval. Add optional security and dependency checks.
 
 **Exit criteria:** Completion summaries tie each claim to a diff, command result, or review finding; missing evidence cannot produce a green result.
 

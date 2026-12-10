@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import subprocess
 import hashlib
+import json
 from pathlib import Path
+from typing import Callable
 
 from nexus.models.planner import (
     MissionPlan,
@@ -50,7 +52,11 @@ def capture_worktree_state(root: Path) -> tuple[bool, dict[str, str]]:
                 if target.is_symlink():
                     content_id = "link:" + str(target.readlink())
                 elif target.is_file():
-                    content_id = hashlib.sha256(target.read_bytes()).hexdigest()
+                    hasher = hashlib.sha256()
+                    with target.open("rb") as source:
+                        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                            hasher.update(chunk)
+                    content_id = hasher.hexdigest()
                 else:
                     content_id = "missing"
             except OSError:
@@ -78,10 +84,126 @@ def establish_execution_baseline(plan: MissionPlan, root: Path) -> bool:
     plan.execution_baseline_captured = available
     plan.baseline_changed_paths = sorted(state)
     plan.baseline_path_fingerprints = state
+    plan.baseline_check_config_fingerprint = check_config_fingerprint(root)
     return available
 
 
-def verify_mission_changes(plan: MissionPlan, root: Path) -> VerificationArtifact:
+def check_config_fingerprint(root: Path) -> str | None:
+    path = root / ".nexus" / "config" / "checks.json"
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+    except OSError:
+        return None
+
+
+def run_project_checks(
+    root: Path,
+    expected_fingerprint: str | None,
+    authorize: Callable[[str, list[str]], tuple[bool, str]],
+) -> list[VerificationCheck]:
+    """Run configured argv checks only when the config matches the mission baseline."""
+    config_path = root / ".nexus" / "config" / "checks.json"
+    actual_fingerprint = check_config_fingerprint(root)
+    if expected_fingerprint is None:
+        return [VerificationCheck(
+            name="project_checks",
+            status="unavailable",
+            summary="No project check configuration existed before this mission.",
+        )]
+    if actual_fingerprint != expected_fingerprint:
+        return [VerificationCheck(
+            name="project_checks",
+            status="blocked",
+            summary="Project check configuration changed during the mission; refusing to run new commands.",
+        )]
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return [VerificationCheck(
+            name="project_checks",
+            status="failed",
+            summary="Could not read valid project check configuration.",
+            detail=str(exc),
+        )]
+
+    definitions = config.get("checks") if isinstance(config, dict) else None
+    if not isinstance(definitions, list) or not definitions:
+        return [VerificationCheck(
+            name="project_checks",
+            status="unavailable",
+            summary="No project checks are configured in .nexus/config/checks.json.",
+        )]
+
+    results: list[VerificationCheck] = []
+    for index, definition in enumerate(definitions, start=1):
+        name = definition.get("name", f"check-{index}") if isinstance(definition, dict) else f"check-{index}"
+        command = definition.get("command") if isinstance(definition, dict) else None
+        timeout = definition.get("timeout_seconds", 180) if isinstance(definition, dict) else 0
+        if (
+            not isinstance(name, str)
+            or not isinstance(command, list)
+            or not command
+            or not all(isinstance(arg, str) and arg for arg in command)
+            or not isinstance(timeout, int)
+            or timeout < 1
+            or timeout > 3600
+        ):
+            results.append(VerificationCheck(
+                name=str(name),
+                status="failed",
+                summary="Invalid check definition; use a non-empty command argument list and timeout_seconds from 1 to 3600.",
+            ))
+            continue
+
+        allowed, reason = authorize(name, command)
+        if not allowed:
+            results.append(VerificationCheck(
+                name=name,
+                status="blocked",
+                summary="Warden did not authorize this check.",
+                detail=reason,
+            ))
+            continue
+        try:
+            completed = subprocess.run(
+                command,
+                cwd=root,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+                shell=False,
+            )
+            output = (completed.stdout + completed.stderr).strip()
+            passed = completed.returncode == 0
+            results.append(VerificationCheck(
+                name=name,
+                status="passed" if passed else "failed",
+                summary=f"Project check {'passed' if passed else 'failed'}: {name} (exit {completed.returncode}).",
+                detail=output[-2000:] or None,
+            ))
+        except subprocess.TimeoutExpired:
+            results.append(VerificationCheck(
+                name=name,
+                status="failed",
+                summary=f"Project check timed out after {timeout}s: {name}.",
+            ))
+        except OSError as exc:
+            results.append(VerificationCheck(
+                name=name,
+                status="unavailable",
+                summary=f"Could not start project check: {name}.",
+                detail=str(exc),
+            ))
+    return results
+
+
+def verify_mission_changes(
+    plan: MissionPlan,
+    root: Path,
+    project_checks: list[VerificationCheck] | None = None,
+) -> VerificationArtifact:
     """Verify only files that became dirty after the persisted mission baseline."""
     available, current_state = capture_worktree_state(root)
     baseline = set(plan.baseline_changed_paths)
@@ -98,7 +220,7 @@ def verify_mission_changes(plan: MissionPlan, root: Path) -> VerificationArtifac
         step.action_category == ActionCategory.write_source for step in plan.steps
     )
 
-    checks: list[VerificationCheck] = []
+    checks: list[VerificationCheck] = list(project_checks or [])
     if not available or not plan.execution_baseline_captured:
         checks.append(VerificationCheck(
             name="git_diff_check",
@@ -182,6 +304,9 @@ def verify_mission_changes(plan: MissionPlan, root: Path) -> VerificationArtifac
             detail="\n".join(errors)[:2000] if errors else None,
         ))
 
+    required_checks_passed = bool(project_checks) and all(
+        check.status == "passed" for check in project_checks
+    )
     if expects_source_changes and not changed:
         summary = "Source changes were expected, but no new attributable files changed."
     elif expects_source_changes and overlap:
@@ -189,13 +314,20 @@ def verify_mission_changes(plan: MissionPlan, root: Path) -> VerificationArtifac
     elif any(check.status == "failed" for check in checks):
         summary = "Changed files failed verification."
     elif expects_source_changes:
-        summary = f"Verified {len(changed)} mission-attributable file(s) with git diff --check."
+        summary = f"Verified {len(changed)} mission-attributable file(s) with git diff --check and configured project checks."
+        if not required_checks_passed:
+            summary = "Diff passed, but configured project checks did not all pass."
     else:
         summary = "No source changes were expected; available checks passed or were skipped."
 
     can_complete = (
         not expects_source_changes
-        or (bool(changed) and not overlap and all(check.status in ("passed", "skipped") for check in checks))
+        or (
+            bool(changed)
+            and not overlap
+            and required_checks_passed
+            and all(check.status in ("passed", "skipped") for check in checks)
+        )
     )
     return VerificationArtifact(
         baseline_available=True,

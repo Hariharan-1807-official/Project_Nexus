@@ -1,0 +1,9 @@
+{
+  "checks": [
+    {
+      "name": "pytest",
+      "command": ["python", "-m", "pytest", "-q"],
+      "timeout_seconds": 300
+    }
+  ]
+}

@@ -135,6 +135,9 @@ _DEFAULT_FILES: dict[str, object] = {
             "auto_fix_attempt":  False,
         },
     },
+    ".nexus/config/checks.json": {
+        "checks": [],
+    },
 }
 
 

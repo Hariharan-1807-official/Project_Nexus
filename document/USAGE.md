@@ -70,6 +70,7 @@ Creates:
     ├── agents.json         ← which agents are enabled
     ├── router.json         ← routing rules (editable)
     ├── permissions.json    ← Warden capability profiles
+    ├── checks.json         ← approved project verification commands
     └── daemon.json         ← background watcher config
 ```
 
@@ -183,6 +184,24 @@ Signal matching is keyword-based in v1. Edit freely — changes take effect imme
   }
 }
 ```
+
+### `checks.json` — project verification commands
+
+Nexus runs these checks after a source-changing mission. Each command is an argument list; shell command strings are not accepted. Warden asks before running checks unless `nexus` has an explicit `execute_commands: allow` permission. The file must exist before a mission starts, so an agent cannot add a command and cause Nexus to run it during that same mission.
+
+```json
+{
+  "checks": [
+    {
+      "name": "tests",
+      "command": ["python", "-m", "pytest", "-q"],
+      "timeout_seconds": 300
+    }
+  ]
+}
+```
+
+Set `checks` to an empty array until the project has a check command. A source-changing mission with no configured checks will remain unverified.
 
 Values: `allow` / `deny` / `approval`. All agents ship conservative by default.
 

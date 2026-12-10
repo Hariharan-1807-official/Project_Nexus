@@ -23,11 +23,43 @@ from nexus.core.review.reviewer import perform_review
 from nexus.core.memory import Memory
 from nexus.core.missions import MissionStore
 from nexus.core.swarm.contracts import resolve_step_agent, validate_mission_plan
-from nexus.core.swarm.verification import establish_execution_baseline, verify_mission_changes
+from nexus.core.swarm.verification import (
+    establish_execution_baseline,
+    run_project_checks,
+    verify_mission_changes,
+)
 from nexus.models.agent import AgentFailureKind
+from nexus.models.warden import ActionCategory
 from nexus.agents import REGISTRY
 
 console = Console()
+
+
+def _authorize_project_check(
+    warden: WardenEngine,
+    memory: Optional[Memory],
+    mission_id: str,
+    name: str,
+    command: list[str],
+) -> tuple[bool, str]:
+    request = PermissionRequest(
+        agent="nexus",
+        action_category=ActionCategory.execute_commands,
+        description=f"Run configured project check '{name}': {command!r}",
+        task_id=mission_id,
+    )
+    result = warden.evaluate(request)
+    if memory:
+        from nexus.core.warden.audit import log_warden_evaluation
+        log_warden_evaluation(memory, request, result)
+    if result.state == PermissionState.deny:
+        return False, result.reason
+    if result.state == PermissionState.allow:
+        return True, result.reason
+    approved, session_grant = prompt_approval(request)
+    if approved and session_grant:
+        warden.grant_session_approval(mission_id, ActionCategory.execute_commands)
+    return approved, "Approved by user." if approved else "Approval declined."
 
 
 def execute_swarm_plan(
@@ -228,10 +260,25 @@ def execute_swarm_plan(
 
         console.print()  # spacing between steps
 
-    verification = verify_mission_changes(plan, root)
+    project_checks = []
+    expects_source_changes = any(
+        step.action_category == ActionCategory.write_source for step in plan.steps
+    )
+    if expects_source_changes and completed_count == len(plan.steps) and not mission_cancelled:
+        project_checks = run_project_checks(
+            root,
+            plan.baseline_check_config_fingerprint,
+            lambda name, command: _authorize_project_check(
+                warden, mem, plan.mission_id, name, command
+            ),
+        )
+    verification = verify_mission_changes(plan, root, project_checks=project_checks)
     console.print(f"[bold]Verification:[/bold] {verification.summary}")
     if verification.changed_files:
         console.print(f"[dim]Changed files: {', '.join(verification.changed_files)}[/dim]")
+    for check in verification.checks:
+        color = "green" if check.status == "passed" else "red" if check.status == "failed" else "yellow"
+        console.print(f"  [{color}]{check.status.upper()}[/{color}] {check.summary}")
     if verification.overlapping_preexisting_files:
         console.print(
             "[yellow]Pre-existing files overlap with mission work:[/yellow] "
@@ -252,6 +299,7 @@ def execute_swarm_plan(
         and verification.can_complete
         and verification.changed_files
         and not verification.overlapping_preexisting_files
+        and not plan.baseline_changed_paths
     ):
         console.print("[bold yellow]▶ Peer Review Phase[/bold yellow]")
 
@@ -293,6 +341,8 @@ def execute_swarm_plan(
         console.print("[yellow]Peer review skipped because the mission was cancelled.[/yellow]")
     elif not verification.changed_files or verification.overlapping_preexisting_files:
         console.print("[yellow]Peer review skipped because mission-specific diff evidence is unavailable.[/yellow]")
+    elif plan.baseline_changed_paths:
+        console.print("[yellow]Peer review skipped because pre-existing working-tree edits cannot yet be isolated from the review diff.[/yellow]")
 
     # ── Final summary table ────────────────────────────────────────────
     console.print()

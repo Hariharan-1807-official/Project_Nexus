@@ -1,9 +1,15 @@
 import subprocess
+import json
+import sys
 
-from nexus.core.swarm.verification import establish_execution_baseline, verify_mission_changes
+from nexus.core.swarm.verification import (
+    establish_execution_baseline,
+    run_project_checks,
+    verify_mission_changes,
+)
 from nexus.core.missions import MissionStore
 from nexus.models.planner import MissionPlan, TaskStep
-from nexus.models.planner import SwarmResult, StepStatus
+from nexus.models.planner import SwarmResult, StepStatus, VerificationCheck
 from nexus.models.warden import ActionCategory
 
 
@@ -33,6 +39,19 @@ def _plan(action=ActionCategory.write_source):
     )
 
 
+def _configure_checks(root, command=None):
+    config_path = root / ".nexus" / "config" / "checks.json"
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.write_text(json.dumps({"checks": [{
+        "name": "smoke",
+        "command": command or [sys.executable, "-c", "print('ok')"],
+        "timeout_seconds": 10,
+    }]}), encoding="utf-8")
+    _git(root, "add", ".nexus/config/checks.json")
+    _git(root, "commit", "-m", "configure checks")
+    return config_path
+
+
 def test_verification_excludes_preexisting_files_and_checks_new_files(tmp_path):
     _repo(tmp_path)
     (tmp_path / "README.md").write_text("user changes\n", encoding="utf-8")
@@ -40,7 +59,9 @@ def test_verification_excludes_preexisting_files_and_checks_new_files(tmp_path):
     assert establish_execution_baseline(plan, tmp_path)
     (tmp_path / "feature.py").write_text("def feature():\n    return True\n", encoding="utf-8")
 
-    evidence = verify_mission_changes(plan, tmp_path)
+    evidence = verify_mission_changes(plan, tmp_path, project_checks=[
+        VerificationCheck(name="smoke", status="passed", summary="passed")
+    ])
 
     assert evidence.changed_files == ["feature.py"]
     assert evidence.overlapping_preexisting_files == []
@@ -120,3 +141,60 @@ def test_mission_store_persists_execution_baseline_and_verification(tmp_path):
     saved = store.get(plan.mission_id)
     assert saved["plan"]["execution_baseline_captured"] is True
     assert saved["result"]["verification"]["can_complete"] is False
+
+
+def test_configured_checks_are_authorized_and_gate_completion(tmp_path):
+    _repo(tmp_path)
+    _configure_checks(tmp_path)
+    plan = _plan()
+    establish_execution_baseline(plan, tmp_path)
+    authorized = []
+    project_checks = run_project_checks(
+        tmp_path,
+        plan.baseline_check_config_fingerprint,
+        lambda name, command: (authorized.append((name, command)) is None, "approved"),
+    )
+    (tmp_path / "feature.py").write_text("value = 1\n", encoding="utf-8")
+
+    evidence = verify_mission_changes(plan, tmp_path, project_checks=project_checks)
+
+    assert project_checks[0].status == "passed"
+    assert authorized and authorized[0][0] == "smoke"
+    assert evidence.can_complete is True
+
+
+def test_changed_check_config_is_blocked_before_command_runs(tmp_path):
+    _repo(tmp_path)
+    check_config = _configure_checks(tmp_path)
+    plan = _plan()
+    establish_execution_baseline(plan, tmp_path)
+    check_config.write_text(json.dumps({"checks": [{
+        "name": "untrusted",
+        "command": [sys.executable, "-c", "raise SystemExit(99)"],
+    }]}), encoding="utf-8")
+    authorize = []
+
+    checks = run_project_checks(
+        tmp_path,
+        plan.baseline_check_config_fingerprint,
+        lambda name, command: (authorize.append(name) is None, "approved"),
+    )
+
+    assert checks[0].status == "blocked"
+    assert authorize == []
+
+
+def test_unapproved_project_check_is_not_executed(tmp_path):
+    _repo(tmp_path)
+    _configure_checks(tmp_path)
+    plan = _plan()
+    establish_execution_baseline(plan, tmp_path)
+
+    checks = run_project_checks(
+        tmp_path,
+        plan.baseline_check_config_fingerprint,
+        lambda name, command: (False, "Approval declined."),
+    )
+
+    assert checks[0].status == "blocked"
+    assert "declined" in checks[0].detail

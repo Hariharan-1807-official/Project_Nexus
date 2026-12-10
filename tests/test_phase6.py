@@ -51,7 +51,17 @@ def _init_test_git_repo(root: Path):
     subprocess.run(["git", "config", "user.email", "nexus-tests@example.invalid"], cwd=root, check=True)
     subprocess.run(["git", "config", "user.name", "Nexus Tests"], cwd=root, check=True)
     (root / "README.md").write_text("initial\n", encoding="utf-8")
+    config_dir = root / ".nexus" / "config"
+    config_dir.mkdir(parents=True, exist_ok=True)
+    (config_dir / "checks.json").write_text(json.dumps({
+        "checks": [{
+            "name": "smoke",
+            "command": ["python", "-c", "print('ok')"],
+            "timeout_seconds": 10,
+        }]
+    }), encoding="utf-8")
     subprocess.run(["git", "add", "README.md"], cwd=root, check=True)
+    subprocess.run(["git", "add", ".nexus/config/checks.json"], cwd=root, check=True)
     subprocess.run(["git", "commit", "-m", "initial"], cwd=root, check=True, capture_output=True)
 
 
