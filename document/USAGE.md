@@ -54,6 +54,17 @@ nexus init                  # initialise current directory
 nexus init C:\my-project    # initialise a specific path
 ```
 
+### `nexus project-create`
+
+Create a starter project from a short brief. The default command previews the file list and setup commands without changing the destination. Add `--apply` to write the preview into a new or empty directory. It refuses non-empty destinations and does not run setup commands.
+
+```powershell
+nexus project-create "Tiny Ledger" -d "Track personal expenses from the command line" -o .\tiny-ledger --feature "Add an expense" --feature "List monthly totals"
+nexus project-create "Tiny Ledger" -d "Track personal expenses from the command line" -o .\tiny-ledger --feature "Add an expense" --apply
+```
+
+The maintained `python-cli` template includes a package, CLI entry point, `pyproject.toml`, README, `.gitignore`, and a starter test. More stacks will be added after their generated projects have reliable, documented checks.
+
 Creates:
 ```
 .nexus/
@@ -272,7 +283,7 @@ Current product status:
 | Phase 1 — Durable missions and recovery | ✅ Complete | `mission`, `missions`, `mission-show`, `mission-resume`, `swarm` |
 | Phase 2 — Agent contracts and routing | ✅ Complete | `swarm` |
 | Phase 3 — Verification and review | 🚧 In progress | mission evidence, configured checks, evidence-linked peer review |
-| Phase 4 — Guided project creation | 🗺️ Planned | project brief and starter project workflow |
+| Phase 4 — Guided project creation | 🚧 In progress | `project-create` preview/apply with `python-cli` template |
 | Phase 5 — Researcher and learning library | 🗺️ Planned | source-linked research proposals |
 | Phase 6 — Developer dashboard and integrations | 🗺️ Planned | local dashboard and workflow integrations |
 | Later phases | Planned | See roadmap |

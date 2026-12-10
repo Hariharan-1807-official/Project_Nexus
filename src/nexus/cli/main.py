@@ -208,6 +208,42 @@ def init(
             console.print(f"  [dim]{p}[/dim]")
 
 
+@app.command("project-create")
+def project_create(
+    name: str = typer.Argument(..., help="Name for the new project"),
+    description: str = typer.Option(..., "--description", "-d", help="What the project should do"),
+    destination: Path = typer.Option(..., "--destination", "-o", help="New or empty destination directory"),
+    template: str = typer.Option("python-cli", "--template", help=f"Starter template: {', '.join(available_templates())}"),
+    feature: list[str] = typer.Option([], "--feature", help="Planned feature (repeat this option)"),
+    apply: bool = typer.Option(False, "--apply", help="Write the preview files to the destination"),
+) -> None:
+    """Preview a guided starter project; pass --apply to create its files."""
+    try:
+        brief = ProjectBrief(name=name, description=description, features=feature)
+        preview = preview_project(brief, template)
+    except (ValueError, TypeError) as exc:
+        console.print(f"[red]✗[/red] {exc}")
+        raise typer.Exit(2)
+
+    console.print(f"\n[bold cyan]Project preview:[/bold cyan] {preview.brief.name}")
+    console.print(f"[dim]Template: {preview.template} | Destination: {destination.expanduser().resolve()}[/dim]")
+    console.print(f"[dim]Description: {preview.brief.description}[/dim]\n")
+    for item in preview.files:
+        console.print(f"  [green]+[/green] {item.path}")
+    console.print("\n[bold]Setup commands (shown only; Nexus will not run them):[/bold]")
+    for command in preview.setup_commands:
+        console.print(f"  [dim]{' '.join(command)}[/dim]")
+    if not apply:
+        console.print("\n[dim]Preview only. Re-run with --apply to write these files.[/dim]")
+        return
+    try:
+        created = apply_project_preview(preview, destination)
+    except (OSError, ValueError) as exc:
+        console.print(f"[red]✗[/red] Could not create project: {exc}")
+        raise typer.Exit(2)
+    console.print(f"\n[green]✓[/green] Created {len(created)} files. Run the setup commands above when ready.")
+
+
 # ---------------------------------------------------------------------------
 # nexus agents  — Phase 2: live status via adapter registry
 # ---------------------------------------------------------------------------

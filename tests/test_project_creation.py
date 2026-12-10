@@ -1,0 +1,85 @@
+import pytest
+from typer.testing import CliRunner
+
+from nexus.cli.main import app
+from nexus.core.project_creation import apply_project_preview, preview_project
+from nexus.models.project import ProjectBrief
+
+
+def _brief(**overrides):
+    values = {
+        "name": "Tiny Ledger",
+        "description": "Track personal expenses from the command line.",
+        "features": ["Add an expense", "List monthly totals"],
+    }
+    values.update(overrides)
+    return ProjectBrief(**values)
+
+
+def test_python_cli_preview_has_expected_files_and_tests():
+    preview = preview_project(_brief())
+
+    paths = {item.path for item in preview.files}
+    assert "README.md" in paths
+    assert "pyproject.toml" in paths
+    assert "src/tiny_ledger/cli.py" in paths
+    assert "tests/test_cli.py" in paths
+    assert preview.setup_commands[-1] == ["python", "-m", "pytest"]
+
+
+def test_apply_preview_creates_files_without_running_commands(tmp_path):
+    preview = preview_project(_brief())
+    destination = tmp_path / "tiny-ledger"
+
+    created = apply_project_preview(preview, destination)
+
+    assert "README.md" in created
+    assert (destination / "src/tiny_ledger/cli.py").is_file()
+    assert (destination / "tests/test_cli.py").is_file()
+    assert (destination / ".nexus/config/checks.json").is_file()
+
+
+def test_apply_refuses_nonempty_destination_without_overwriting(tmp_path):
+    destination = tmp_path / "existing"
+    destination.mkdir()
+    marker = destination / "README.md"
+    marker.write_text("keep me", encoding="utf-8")
+
+    with pytest.raises(FileExistsError):
+        apply_project_preview(preview_project(_brief()), destination)
+
+    assert marker.read_text(encoding="utf-8") == "keep me"
+
+
+def test_brief_rejects_invalid_project_names():
+    with pytest.raises(ValueError):
+        _brief(name="../outside")
+
+
+def test_unknown_template_is_rejected():
+    with pytest.raises(ValueError, match="Unknown template"):
+        preview_project(_brief(), template="unmaintained-stack")
+
+
+def test_cli_preview_does_not_create_destination(tmp_path):
+    destination = tmp_path / "preview-only"
+    result = CliRunner().invoke(app, [
+        "project-create", "Tiny Ledger", "--description", "Track expenses",
+        "--destination", str(destination),
+    ])
+
+    assert result.exit_code == 0, result.output
+    assert "Preview only" in result.output
+    assert not destination.exists()
+
+
+def test_cli_apply_creates_project(tmp_path):
+    destination = tmp_path / "created"
+    result = CliRunner().invoke(app, [
+        "project-create", "Tiny Ledger", "--description", "Track expenses",
+        "--destination", str(destination), "--apply",
+    ])
+
+    assert result.exit_code == 0, result.output
+    assert (destination / "README.md").is_file()
+    assert (destination / ".nexus/config/checks.json").is_file()

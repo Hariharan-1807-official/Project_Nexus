@@ -48,9 +48,9 @@ Make reviews cite concrete changed files and lines. Exclude unrelated pre-existi
 
 **Exit criteria:** Completion summaries tie each claim to a diff, command result, or review finding; missing evidence cannot produce a green result.
 
-## Phase 4 — Guided project creation (next)
+## Phase 4 — Guided project creation (in progress)
 
-Add a project brief, clarification flow, architecture proposal, milestones, and maintained starter templates for a deliberately small set of stacks. Show planned files and setup commands before applying them. Keep generated work in a new project directory and initialize project context and documentation.
+The first slice adds a validated project brief, `nexus project-create` preview/apply flow, and a maintained `python-cli` template. Preview lists files and setup commands; apply writes only into a new or empty destination and does not run commands. Next: persisted project briefs, interactive clarification, and additional tested templates.
 
 **Exit criteria:** A user can create a starter project from a brief, understand its chosen structure, run its documented checks, and resume the setup mission.
 
