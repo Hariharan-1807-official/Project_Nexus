@@ -44,6 +44,7 @@ def test_apply_preview_creates_files_without_running_commands(tmp_path):
     assert (destination / "src/tiny_ledger/cli.py").is_file()
     assert (destination / "tests/test_cli.py").is_file()
     assert (destination / ".nexus/config/checks.json").is_file()
+    assert (destination / ".nexus/project/context.json").is_file()
 
 
 def test_apply_refuses_nonempty_destination_without_overwriting(tmp_path):

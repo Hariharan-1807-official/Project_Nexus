@@ -212,6 +212,17 @@ def apply_project_preview(preview: ProjectPreview, destination: Path) -> list[st
         except OSError:
             _rollback_generated(created, created_dirs)
             raise
+    try:
+        from nexus.core.intelligence.scanner import scan_project
+
+        context = scan_project(root)
+        context_path = root / ".nexus" / "project" / "context.json"
+        context_path.parent.mkdir(parents=True, exist_ok=True)
+        context_path.write_text(json.dumps(context, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        created.append(context_path)
+    except OSError:
+        _rollback_generated(created, created_dirs)
+        raise
     return [path.relative_to(root).as_posix() for path in created]
 
 

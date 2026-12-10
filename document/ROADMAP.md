@@ -50,7 +50,7 @@ Make reviews cite concrete changed files and lines. Exclude unrelated pre-existi
 
 ## Phase 4 — Guided project creation (in progress)
 
-The first slices add a validated and persisted project brief, `nexus project-create` preview/apply flow, a clarification checklist, and maintained `python-cli` and `python-api` templates with architecture proposal and milestones. Both generated projects pass their own isolated pytest checks. Preview lists files and setup commands; apply writes only into a new or empty destination and does not run commands. The generated installation workflow still needs an online validation run; this environment could not fetch build dependencies. Next: interactive clarification and version-control initialization.
+The first slices add a validated and persisted project brief, `nexus project-create` preview/apply flow, a clarification checklist, maintained `python-cli` and `python-api` templates, architecture proposal, and initial Nexus context scan. Both generated projects pass their own isolated pytest checks. Preview lists files and setup commands; apply writes only into a new or empty destination and does not run commands. The generated installation workflow still needs an online validation run; this environment could not fetch build dependencies. Next: interactive clarification and version-control initialization.
 
 **Exit criteria:** A user can create a starter project from a brief, understand its chosen structure, run its documented checks, and resume the setup mission.
 
