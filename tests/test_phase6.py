@@ -24,7 +24,7 @@ from nexus.core.planner.engine import decompose_mission
 from nexus.core.swarm.orchestrator import execute_swarm_plan
 from nexus.core.review.reviewer import perform_review
 from nexus.models.planner import MissionPlan, SwarmResult, ReviewArtifact, ReviewVerdict, StepStatus
-from nexus.models.agent import AgentCapabilities, AgentResult, AgentStatus, InvocationMode
+from nexus.models.agent import AgentCapabilities, AgentFailureKind, AgentResult, AgentStatus, InvocationMode
 from nexus.models.diagnosis import GitHubIssue
 from nexus.core.memory import Memory
 
@@ -170,6 +170,42 @@ class TestTC62And65SwarmOrchestration:
         assert result.status == StepStatus.failed
         assert result.steps_completed == 0
         assert "Unexpected transport response" in plan.steps[0].output_summary
+
+    def test_cancelled_mission_does_not_start_peer_review(self, tmp_path):
+        config_dir = tmp_path / ".nexus" / "config"
+        config_dir.mkdir(parents=True)
+        (config_dir / "permissions.json").write_text(
+            json.dumps({"codex": {
+                "read_source": "allow",
+                "write_source": "allow",
+                "execute_commands": "allow",
+            }}),
+            encoding="utf-8",
+        )
+        plan = decompose_mission("Build a small API")
+        plan.steps = [
+            plan.steps[0].model_copy(update={"preferred_agent": "codex"}),
+            plan.steps[1].model_copy(update={"preferred_agent": "codex"}),
+        ]
+        fake_agent = _ready_fake_agent()
+        fake_agent.run_task.side_effect = [
+            AgentResult(task_id=plan.mission_id, agent="codex", success=True, output="done"),
+            AgentResult(
+                task_id=plan.mission_id,
+                agent="codex",
+                success=False,
+                error="Cancelled by user (Ctrl+C).",
+                failure_kind=AgentFailureKind.cancelled,
+            ),
+        ]
+
+        with patch("nexus.core.swarm.orchestrator.REGISTRY", {"codex": lambda: fake_agent}), \
+             patch("nexus.core.swarm.orchestrator.perform_review") as review:
+            result = execute_swarm_plan(plan, tmp_path)
+
+        assert result.status == StepStatus.failed
+        assert plan.steps[1].status == StepStatus.failed
+        review.assert_not_called()
 
     def test_cli_swarm_command(self, tmp_path):
         nexus_dir = tmp_path / ".nexus"

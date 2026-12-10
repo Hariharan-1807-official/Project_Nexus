@@ -24,7 +24,7 @@ import pytest
 
 from nexus.agents import REGISTRY
 from nexus.agents.base import Agent, resolve_executable
-from nexus.models.agent import AgentCapabilities, AgentResult, AgentStatus, InvocationMode
+from nexus.models.agent import AgentCapabilities, AgentFailureKind, AgentResult, AgentStatus, InvocationMode
 from nexus.models.task import Task
 from nexus.models.warden import ActionCategory
 
@@ -147,6 +147,21 @@ class TestTC22RunReturnsResult:
 
         assert result.success is False
         assert result.error is not None
+
+    @pytest.mark.parametrize("name", ALL_AGENT_NAMES)
+    def test_timeout_is_a_typed_failure_and_uses_task_limit(self, name):
+        adapter = REGISTRY[name]()
+        task = Task(description="long task", timeout_seconds=900)
+
+        with patch.object(adapter, "_run_subprocess", return_value=(-2, "", "Timed out after 900s.")) as run:
+            result = adapter.run(
+                task,
+                approved_actions={ActionCategory.execute_commands, ActionCategory.write_source},
+            )
+
+        assert result.success is False
+        assert result.failure_kind == AgentFailureKind.timeout
+        assert run.call_args.kwargs["timeout"] == 900
 
 
 # ---------------------------------------------------------------------------

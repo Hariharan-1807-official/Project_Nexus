@@ -12,8 +12,11 @@ No component above this layer may contain tool-specific logic.
 from __future__ import annotations
 
 import os
+import signal
 import shutil
 import subprocess
+import threading
+import time
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Optional, TYPE_CHECKING
@@ -21,7 +24,7 @@ from typing import Optional, TYPE_CHECKING
 if TYPE_CHECKING:
     from nexus.models.warden import ActionCategory, PermissionResult, PermissionRequest
 
-from nexus.models.agent import AgentCapabilities, AgentResult, AgentStatus
+from nexus.models.agent import AgentCapabilities, AgentFailureKind, AgentResult, AgentStatus
 from nexus.models.task import Task
 
 
@@ -122,8 +125,9 @@ class Agent(ABC):
         self,
         args: list[str],
         cwd: Optional[Path] = None,
-        timeout: int = 120,
+        timeout: float = 120,
         input_text: Optional[str] = None,
+        cancellation_event: Optional[threading.Event] = None,
     ) -> tuple[int, str, str]:
         """
         Run a subprocess with the given args list.
@@ -135,27 +139,118 @@ class Agent(ABC):
             return -1, "", f"{self._EXECUTABLE!r} not found on PATH"
 
         cmd = [exe] + args
+        creationflags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
         try:
-            result = subprocess.run(
+            process = subprocess.Popen(
                 cmd,
                 cwd=str(cwd) if cwd else None,
-                capture_output=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                stdin=subprocess.PIPE if input_text is not None else subprocess.DEVNULL,
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                timeout=timeout,
-                stdin=subprocess.DEVNULL,
                 env={**os.environ, "PATH": self._extended_path()},
+                creationflags=creationflags,
+                start_new_session=(os.name != "nt"),
             )
-            out_text = result.stdout if result.stdout is not None else ""
-            err_text = result.stderr if result.stderr is not None else ""
-            return result.returncode, out_text, err_text
+            deadline = time.monotonic() + timeout
+            pending_input = input_text
+            while True:
+                if cancellation_event and cancellation_event.is_set():
+                    self._terminate_process_tree(process)
+                    process.communicate()
+                    return -3, "", "Cancelled by request."
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    self._terminate_process_tree(process)
+                    process.communicate()
+                    return -2, "", f"Timed out after {timeout}s."
+                try:
+                    stdout, stderr = process.communicate(
+                        input=pending_input,
+                        timeout=min(0.2, remaining),
+                    )
+                    return process.returncode, stdout or "", stderr or ""
+                except subprocess.TimeoutExpired:
+                    pending_input = None
+                    continue
+        except KeyboardInterrupt:
+            if "process" in locals() and process.poll() is None:
+                self._terminate_process_tree(process)
+                process.communicate()
+            return -3, "", "Cancelled by user (Ctrl+C)."
         except subprocess.TimeoutExpired:
             return -2, "", f"Timeout after {timeout}s"
         except FileNotFoundError:
             return -1, "", f"Executable not found: {exe}"
         except Exception as exc:
+            if "process" in locals() and process.poll() is None:
+                self._terminate_process_tree(process)
+                process.communicate()
             return -1, "", str(exc)
+
+    @staticmethod
+    def _terminate_process_tree(process: subprocess.Popen) -> None:
+        """Stop the launched process and its descendants where the OS supports it."""
+        if process.poll() is not None:
+            return
+        if os.name == "nt":
+            try:
+                result = subprocess.run(
+                    ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=5,
+                    check=False,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                if result.returncode != 0 and process.poll() is None:
+                    process.kill()
+                return
+            except (OSError, subprocess.TimeoutExpired):
+                process.kill()
+                return
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+            process.wait(timeout=2)
+        except (OSError, subprocess.TimeoutExpired):
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except OSError:
+                process.kill()
+
+    @staticmethod
+    def _result_from_subprocess(
+        task: Task,
+        agent: str,
+        returncode: int,
+        stdout: str,
+        stderr: str,
+    ) -> AgentResult:
+        if returncode == 0:
+            return AgentResult(
+                task_id=task.task_id,
+                agent=agent,
+                success=True,
+                output=stdout.strip() or None,
+            )
+        if returncode == -2:
+            failure_kind = AgentFailureKind.timeout
+        elif returncode == -3:
+            failure_kind = AgentFailureKind.cancelled
+        elif returncode == -1:
+            failure_kind = AgentFailureKind.unavailable
+        else:
+            failure_kind = AgentFailureKind.execution_error
+        return AgentResult(
+            task_id=task.task_id,
+            agent=agent,
+            success=False,
+            output=stdout.strip() or None,
+            error=stderr.strip() or f"Agent process exited with code {returncode}.",
+            failure_kind=failure_kind,
+        )
 
     def _extended_path(self) -> str:
         """
@@ -173,7 +268,11 @@ class Agent(ABC):
 
     @abstractmethod
     def run(
-        self, task: Task, cwd: Optional[Path] = None, approved_actions: Optional[set] = None
+        self,
+        task: Task,
+        cwd: Optional[Path] = None,
+        approved_actions: Optional[set] = None,
+        cancellation_event: Optional[threading.Event] = None,
     ) -> AgentResult:
         """
         Execute a task non-interactively.
@@ -272,6 +371,8 @@ class Agent(ABC):
         task_id: Optional[str] = None,
         cwd: Optional[Path] = None,
         approved_actions: Optional[set] = None,
+        timeout_seconds: int = 300,
+        cancellation_event: Optional[threading.Event] = None,
     ) -> AgentResult:
         """
         Execute a task step using this agent adapter.
@@ -289,7 +390,12 @@ class Agent(ABC):
 
         # Agent CLIs can both execute commands and modify files. Until the adapter
         # can report individual actions, require approval for both capabilities.
-        task = Task(task_id=task_id or f"task-{self.NAME}-auto", description=description, assigned_agent=self.NAME)
+        task = Task(
+            task_id=task_id or f"task-{self.NAME}-auto",
+            description=description,
+            assigned_agent=self.NAME,
+            timeout_seconds=timeout_seconds,
+        )
         blocked = self._authorize_agent_actions(task, root, approved_actions)
         if blocked:
             return AgentResult(
@@ -297,6 +403,7 @@ class Agent(ABC):
                 agent=self.NAME,
                 success=False,
                 error=blocked,
+                failure_kind=AgentFailureKind.permission_denied,
             )
 
         # Each adapter reports unavailable tools and execution errors using the
@@ -305,6 +412,7 @@ class Agent(ABC):
             task,
             cwd=root,
             approved_actions={ActionCategory.execute_commands, ActionCategory.write_source},
+            cancellation_event=cancellation_event,
         )
 
     def _execute_agentic_code_synthesis(

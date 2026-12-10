@@ -9,6 +9,7 @@ and provides Rich live progress output so users see every step executing.
 from __future__ import annotations
 
 from pathlib import Path
+import threading
 from typing import Optional
 
 from rich.console import Console
@@ -22,6 +23,7 @@ from nexus.core.review.reviewer import perform_review
 from nexus.core.memory import Memory
 from nexus.core.missions import MissionStore
 from nexus.core.swarm.contracts import resolve_step_agent, validate_mission_plan
+from nexus.models.agent import AgentFailureKind
 from nexus.agents import REGISTRY
 
 console = Console()
@@ -30,6 +32,7 @@ console = Console()
 def execute_swarm_plan(
     plan: MissionPlan,
     root: Path,
+    cancellation_event: Optional[threading.Event] = None,
 ) -> SwarmResult:
     """
     Execute a multi-step MissionPlan through real Swarm Orchestration.
@@ -67,6 +70,7 @@ def execute_swarm_plan(
         return result
 
     completed_count = 0
+    mission_cancelled = False
     handoffs_count = 0
     last_agent: Optional[str] = None
     last_output: str = ""
@@ -148,6 +152,7 @@ def execute_swarm_plan(
                         task_id=plan.mission_id,
                         cwd=root,
                         approved_actions={step.action_category},
+                        cancellation_event=cancellation_event,
                     )
                 blocked = bool(agent_result.error and "BLOCKED by Warden" in agent_result.error)
                 execution_failed = not agent_result.success
@@ -159,9 +164,15 @@ def execute_swarm_plan(
                 ) or "Agent completed with no output."
                 console.print(f"  [{'yellow' if blocked else 'red' if execution_failed else 'green'}]{'⏸' if blocked else '✗' if execution_failed else '✓'}[/{'yellow' if blocked else 'red' if execution_failed else 'green'}] [{agent_result.agent}] {result_text[:240]}")
                 if execution_failed:
+                    mission_cancelled = agent_result.failure_kind == AgentFailureKind.cancelled
                     step.status = StepStatus.failed
                     mission_store.save_plan(plan, status="failed")
-                    step_results.append((step.description[:40], agent_name, "⏸ blocked" if blocked else "✗ failed"))
+                    step_results.append((
+                        step.description[:40],
+                        agent_name,
+                        "⏸ cancelled" if agent_result.failure_kind == AgentFailureKind.cancelled
+                        else "⏸ blocked" if blocked else "✗ failed",
+                    ))
                     break
             else:
                 step.status = StepStatus.failed
@@ -221,7 +232,7 @@ def execute_swarm_plan(
 
     # ── Trigger live peer review if at least 1 step completed ──────────
     review_art: Optional[ReviewArtifact] = None
-    if completed_count > 0 and last_agent:
+    if completed_count > 0 and last_agent and not mission_cancelled:
         console.print("[bold yellow]▶ Peer Review Phase[/bold yellow]")
 
         # Determine reviewer (different agent from last executor)
@@ -258,6 +269,8 @@ def execute_swarm_plan(
                 summary=f"Peer review: {review_art.verdict.value}",
             )
             handoffs_count += 1
+    elif mission_cancelled:
+        console.print("[yellow]Peer review skipped because the mission was cancelled.[/yellow]")
 
     # ── Final summary table ────────────────────────────────────────────
     console.print()

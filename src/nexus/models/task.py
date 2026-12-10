@@ -23,6 +23,7 @@ class Task(BaseModel):
     domain:         Optional[str] = None   # classification from Router
     complexity:     Optional[str] = None   # low / medium / high
     assigned_agent: Optional[str] = None
+    timeout_seconds: int = Field(default=300, ge=1, le=7200)
     status:         TaskStatus   = TaskStatus.pending
     created_at:     datetime     = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at:     datetime     = Field(default_factory=lambda: datetime.now(timezone.utc))

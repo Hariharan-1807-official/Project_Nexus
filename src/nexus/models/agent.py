@@ -28,6 +28,14 @@ class AgentStatus(str, Enum):
     unreachable  = "unreachable" # not installed or auth failing
 
 
+class AgentFailureKind(str, Enum):
+    unavailable = "unavailable"
+    timeout = "timeout"
+    cancelled = "cancelled"
+    permission_denied = "permission_denied"
+    execution_error = "execution_error"
+
+
 class AgentResult(BaseModel):
     task_id:      str
     agent:        str
@@ -35,3 +43,4 @@ class AgentResult(BaseModel):
     output:       Optional[str]   = None
     error:        Optional[str]   = None
     artifacts:    dict[str, Any]  = {}
+    failure_kind: Optional[AgentFailureKind] = None
