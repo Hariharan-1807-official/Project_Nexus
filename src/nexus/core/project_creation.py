@@ -143,7 +143,7 @@ def preview_project(brief: ProjectBrief, template: str = "python-cli") -> Projec
                 f'description = "{brief.description.replace(chr(34), chr(39))}"\nrequires-python = ">=3.11"\n\n'
                 f'[project.scripts]\n{package.replace("_", "-")} = "{package}.{("api" if template == "python-api" else "cli")}:main"\n\n'
                 '[project.optional-dependencies]\ndev = ["pytest>=8"]\n\n'
-                '[tool.pytest.ini_options]\ntestpaths = ["tests"]\n'
+                '[tool.pytest.ini_options]\ntestpaths = ["tests"]\npythonpath = ["src"]\n'
             ),
         ),
         ProjectFilePreview(path=f"src/{package}/__init__.py", content='"""Application package."""\n'),

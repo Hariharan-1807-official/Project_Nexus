@@ -6,6 +6,7 @@ from typer.testing import CliRunner
 
 from nexus.cli.main import app
 from nexus.core.project_creation import apply_project_preview, clarification_questions, preview_project
+from nexus.core.swarm.verification import check_config_fingerprint, run_project_checks
 from nexus.models.project import ProjectBrief
 
 
@@ -100,6 +101,14 @@ def test_each_template_project_checks_pass_in_isolation(tmp_path, template):
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
+
+    checks = run_project_checks(
+        project,
+        check_config_fingerprint(project),
+        lambda name, command: (True, "test-approved"),
+    )
+    assert checks
+    assert checks[0].status == "passed", checks[0].detail
 
 
 def test_clarification_questions_only_report_missing_brief_fields():
