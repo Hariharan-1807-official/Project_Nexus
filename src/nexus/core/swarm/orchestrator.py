@@ -23,6 +23,7 @@ from nexus.core.review.reviewer import perform_review
 from nexus.core.memory import Memory
 from nexus.core.missions import MissionStore
 from nexus.core.swarm.contracts import resolve_step_agent, validate_mission_plan
+from nexus.core.swarm.verification import establish_execution_baseline, verify_mission_changes
 from nexus.models.agent import AgentFailureKind
 from nexus.agents import REGISTRY
 
@@ -52,6 +53,7 @@ def execute_swarm_plan(
     warden = WardenEngine(root)
     mem = Memory(root) if (root / ".nexus").exists() else None
     mission_store = MissionStore(root)
+    establish_execution_baseline(plan, root)
     mission_store.save_plan(plan, status="running")
 
     contract_issues = validate_mission_plan(plan)
@@ -226,13 +228,31 @@ def execute_swarm_plan(
 
         console.print()  # spacing between steps
 
+    verification = verify_mission_changes(plan, root)
+    console.print(f"[bold]Verification:[/bold] {verification.summary}")
+    if verification.changed_files:
+        console.print(f"[dim]Changed files: {', '.join(verification.changed_files)}[/dim]")
+    if verification.overlapping_preexisting_files:
+        console.print(
+            "[yellow]Pre-existing files overlap with mission work:[/yellow] "
+            + ", ".join(verification.overlapping_preexisting_files)
+        )
     overall_status = (
-        StepStatus.completed if completed_count == len(plan.steps) else StepStatus.failed
+        StepStatus.completed
+        if completed_count == len(plan.steps) and verification.can_complete
+        else StepStatus.failed
     )
 
     # ── Trigger live peer review if at least 1 step completed ──────────
     review_art: Optional[ReviewArtifact] = None
-    if completed_count > 0 and last_agent and not mission_cancelled:
+    if (
+        completed_count > 0
+        and last_agent
+        and not mission_cancelled
+        and verification.can_complete
+        and verification.changed_files
+        and not verification.overlapping_preexisting_files
+    ):
         console.print("[bold yellow]▶ Peer Review Phase[/bold yellow]")
 
         # Determine reviewer (different agent from last executor)
@@ -271,6 +291,8 @@ def execute_swarm_plan(
             handoffs_count += 1
     elif mission_cancelled:
         console.print("[yellow]Peer review skipped because the mission was cancelled.[/yellow]")
+    elif not verification.changed_files or verification.overlapping_preexisting_files:
+        console.print("[yellow]Peer review skipped because mission-specific diff evidence is unavailable.[/yellow]")
 
     # ── Final summary table ────────────────────────────────────────────
     console.print()
@@ -297,9 +319,10 @@ def execute_swarm_plan(
         total_steps=len(plan.steps),
         handoffs_logged=handoffs_count,
         review_artifact=review_art,
+        verification=verification,
         summary=(
             f"Swarm pipeline completed {completed_count}/{total} steps "
-            f"for mission {plan.mission_id}"
+            f"for mission {plan.mission_id}; verification: {verification.summary}"
         ),
     )
     mission_store.save_result(result)

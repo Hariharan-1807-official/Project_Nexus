@@ -13,6 +13,7 @@ Validates:
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
@@ -43,6 +44,15 @@ def _ready_fake_agent():
         invocation_mode=InvocationMode.cli,
     )
     return agent
+
+
+def _init_test_git_repo(root: Path):
+    subprocess.run(["git", "init"], cwd=root, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "nexus-tests@example.invalid"], cwd=root, check=True)
+    subprocess.run(["git", "config", "user.name", "Nexus Tests"], cwd=root, check=True)
+    (root / "README.md").write_text("initial\n", encoding="utf-8")
+    subprocess.run(["git", "add", "README.md"], cwd=root, check=True)
+    subprocess.run(["git", "commit", "-m", "initial"], cwd=root, check=True, capture_output=True)
 
 
 # ===========================================================================
@@ -118,24 +128,39 @@ class TestTC62And65SwarmOrchestration:
         nexus_dir = tmp_path / ".nexus"
         nexus_dir.mkdir()
         (nexus_dir / "memory").mkdir()
+        _init_test_git_repo(tmp_path)
 
         plan = decompose_mission("Build payment processing flow")
         fake_agent = _ready_fake_agent()
-        fake_agent.run_task.return_value = AgentResult(
-            task_id=plan.mission_id,
-            agent="codex",
-            success=True,
-            output="agent completed task",
-        )
+        def execute_fake_step(*args, **kwargs):
+            (tmp_path / "generated.txt").write_text("agent work\n", encoding="utf-8")
+            return AgentResult(
+                task_id=plan.mission_id,
+                agent="codex",
+                success=True,
+                output="agent completed task",
+            )
+        fake_agent.run_task.side_effect = execute_fake_step
         fake_registry = {name: (lambda agent=fake_agent: agent) for name in ("codex", "antigravity", "kiro", "cursor")}
         with patch("nexus.core.swarm.orchestrator.prompt_approval", return_value=(True, False)), \
-             patch("nexus.core.swarm.orchestrator.REGISTRY", fake_registry):
+             patch("nexus.core.swarm.orchestrator.REGISTRY", fake_registry), \
+             patch("nexus.core.swarm.orchestrator.perform_review", return_value=ReviewArtifact(
+                 review_id="review-test",
+                 task_id=plan.mission_id,
+                 author_agent="codex",
+                 reviewer_agent="antigravity",
+                 verdict=ReviewVerdict.approve,
+                 feedback="test review",
+             )):
             result = execute_swarm_plan(plan, tmp_path)
 
         assert isinstance(result, SwarmResult)
         assert result.status == StepStatus.completed
         assert result.steps_completed == len(plan.steps)
         assert result.handoffs_logged > 0
+        assert result.verification is not None
+        assert result.verification.can_complete is True
+        assert result.verification.changed_files == ["generated.txt"]
 
         # Verify handoff logs created in .nexus/memory/agent-handoffs.jsonl
         handoff_file = nexus_dir / "memory" / "agent-handoffs.jsonl"
@@ -223,14 +248,16 @@ class TestTC62And65SwarmOrchestration:
 
 class TestTC63CrossAgentPeerReview:
     def test_perform_review_selects_peer_reviewer(self):
-        artifact = perform_review("codex", "Added database query caching")
+        with patch("nexus.core.review.reviewer.load_groq_api_key", return_value=None):
+            artifact = perform_review("codex", "Added database query caching")
         assert isinstance(artifact, ReviewArtifact)
         assert artifact.author_agent == "codex"
         assert artifact.reviewer_agent == "antigravity"  # peer reviewer != author
         assert artifact.verdict.value in ("approve", "request_changes")
 
     def test_cli_review_command(self):
-        result = runner.invoke(app, ["review", "--author", "codex", "--summary", "Implemented OAuth2 handler"])
+        with patch("nexus.core.review.reviewer.load_groq_api_key", return_value=None):
+            result = runner.invoke(app, ["review", "--author", "codex", "--summary", "Implemented OAuth2 handler"])
         assert result.exit_code == 0
         assert "Cross-Agent Peer Review" in result.output
         assert "Author Agent:" in result.output
@@ -284,7 +311,8 @@ class TestTC66QualitativeOutputs:
         assert "confidence" not in plan_dict
         assert "score" not in plan_dict
 
-        review = perform_review("codex", "Added profile API")
+        with patch("nexus.core.review.reviewer.load_groq_api_key", return_value=None):
+            review = perform_review("codex", "Added profile API")
         review_dict = review.model_dump()
         assert "score" not in review_dict
         assert "confidence" not in review_dict

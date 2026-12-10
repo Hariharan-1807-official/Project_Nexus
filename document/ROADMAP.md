@@ -12,27 +12,35 @@ This roadmap is based on the current repository and the product goal: help a dev
 
 **Boundary:** Agent CLIs may have internal powers that Nexus cannot intercept action-by-action. This phase gates invocation and reports that limitation; OS-level process isolation remains future work.
 
-## Phase 1 — Durable missions and recovery (in progress)
+## Phase 1 — Durable missions and recovery (complete)
 
 ### 1A — Persistent mission history (implemented)
 
 Persist plans, step state, status, results, timestamps, and an append-only event history in a project-local SQLite database. Expose `nexus missions` and `nexus mission-show <id>` so plans and completed/failed work remain inspectable across CLI runs.
 
-### 1B — Safe recovery controls (in progress)
+### 1B — Safe recovery controls (implemented)
 
 Add resume with explicit handling for a process that stopped while an agent was running. A potentially side-effecting interrupted step must be reconciled before it is retried; never replay it silently. Current CLI requires `--retry-interrupted` for in-flight work and `--retry-failed` for failed steps. Pause/cancel controls remain future work.
 
 **Exit criteria:** A mission can resume after process termination without replaying completed steps, ambiguous in-flight work is clearly surfaced, and its state can be reconstructed from project data.
 
-## Phase 2 — Agent contracts and routing
+**Implementation note:** Retry gates exist for failed and interrupted steps. User-requested cancellation is recorded as a failed step and can be retried with `--retry-failed` after inspection.
+
+## Phase 2 — Agent contracts and routing (complete)
 
 Define stable adapter contracts for invocation, capabilities, cancellation, timeouts, and structured results. Validate agent names and plans, test adapters against fake executables, and route only to available agents that support the required task mode.
 
 **Exit criteria:** Each adapter passes the same contract suite; failures are explicit; unavailable agents are not reported as completed work.
 
-## Phase 3 — Verification and review
+## Phase 3 — Verification and review (in progress)
 
-Capture actual diffs and run project-configured checks. Make reviews cite concrete files/lines. Represent unavailable checks and reviews as such, never as approval. Add optional security and dependency checks.
+### 3A — Mission-scoped change evidence (implemented)
+
+Capture dirty paths before the first agent runs, report only newly changed files as mission evidence, identify overlap with pre-existing edits, run a whitespace diff check, and block a green result when source changes were expected but cannot be attributed or verified. Persist the evidence in the mission result. Skip peer review when attributable diff evidence is unavailable.
+
+### 3B — Configured checks and evidence-linked review (next)
+
+Run project-configured checks through explicit Warden boundaries. Make reviews cite concrete files and lines. Represent unavailable checks and reviews as such, never as approval. Add optional security and dependency checks.
 
 **Exit criteria:** Completion summaries tie each claim to a diff, command result, or review finding; missing evidence cannot produce a green result.
 
