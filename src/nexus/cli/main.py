@@ -215,11 +215,19 @@ def project_create(
     destination: Path = typer.Option(..., "--destination", "-o", help="New or empty destination directory"),
     template: str = typer.Option("python-cli", "--template", help=f"Starter template: {', '.join(available_templates())}"),
     feature: list[str] = typer.Option([], "--feature", help="Planned feature (repeat this option)"),
+    target_users: str = typer.Option("", "--target-users", help="Who the project is for"),
+    constraint: list[str] = typer.Option([], "--constraint", help="Project constraint (repeat this option)"),
     apply: bool = typer.Option(False, "--apply", help="Write the preview files to the destination"),
 ) -> None:
     """Preview a guided starter project; pass --apply to create its files."""
     try:
-        brief = ProjectBrief(name=name, description=description, features=feature)
+        brief = ProjectBrief(
+            name=name,
+            description=description,
+            features=feature,
+            target_users=target_users,
+            constraints=constraint,
+        )
         preview = preview_project(brief, template)
     except (ValueError, TypeError) as exc:
         console.print(f"[red]✗[/red] {exc}")

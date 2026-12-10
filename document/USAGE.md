@@ -59,11 +59,11 @@ nexus init C:\my-project    # initialise a specific path
 Create a starter project from a short brief. The default command previews the file list and setup commands without changing the destination. Add `--apply` to write the preview into a new or empty directory. It refuses non-empty destinations and does not run setup commands.
 
 ```powershell
-nexus project-create "Tiny Ledger" -d "Track personal expenses from the command line" -o .\tiny-ledger --feature "Add an expense" --feature "List monthly totals"
-nexus project-create "Tiny Ledger" -d "Track personal expenses from the command line" -o .\tiny-ledger --feature "Add an expense" --apply
+nexus project-create "Tiny Ledger" -d "Track personal expenses from the command line" -o .\tiny-ledger --target-users "People tracking household spending" --feature "Add an expense" --feature "List monthly totals"
+nexus project-create "Tiny Ledger" -d "Track personal expenses from the command line" -o .\tiny-ledger --target-users "People tracking household spending" --feature "Add an expense" --apply
 ```
 
-The maintained `python-cli` template includes a package, CLI entry point, `pyproject.toml`, README, `.gitignore`, and a starter test. More stacks will be added after their generated projects have reliable, documented checks.
+The maintained `python-cli` template includes a package, installable CLI entry point, `pyproject.toml`, README, `.gitignore`, starter test, persisted brief, and architecture proposal. More stacks will be added after their generated projects have reliable, documented checks.
 
 Creates:
 ```

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import keyword
+import json
 import re
 from pathlib import Path
 
@@ -29,12 +30,21 @@ def preview_project(brief: ProjectBrief, template: str = "python-cli") -> Projec
 
     package = _package_name(brief)
     feature_lines = "\n".join(f"- {feature}" for feature in brief.features) or "- Define the first feature here"
+    constraint_lines = "\n".join(f"- {constraint}" for constraint in brief.constraints) or "- None specified"
+    architecture = [
+        "Keep the CLI as a thin entry point over independently testable functions.",
+        f"Place application code in `src/{package}/` and automated checks in `tests/`.",
+        "Use the standard library first; add runtime dependencies only when a feature requires them.",
+    ]
     files = [
         ProjectFilePreview(
             path="README.md",
             content=(
                 f"# {brief.name}\n\n{brief.description}\n\n"
+                f"## Intended users\n\n{brief.target_users or 'To be clarified'}\n\n"
                 f"## Planned features\n\n{feature_lines}\n\n"
+                f"## Constraints\n\n{constraint_lines}\n\n"
+                "## Architecture\n\n" + "\n".join(f"- {item}" for item in architecture) + "\n\n"
                 "## Development\n\n"
                 "```powershell\npython -m venv .venv\n.venv\\Scripts\\Activate.ps1\n"
                 "python -m pip install -e .[dev]\npython -m pytest\n```\n"
@@ -46,6 +56,7 @@ def preview_project(brief: ProjectBrief, template: str = "python-cli") -> Projec
                 f'[build-system]\nrequires = ["setuptools>=68"]\nbuild-backend = "setuptools.build_meta"\n\n'
                 f'[project]\nname = "{package.replace("_", "-")}"\nversion = "0.1.0"\n'
                 f'description = "{brief.description.replace(chr(34), chr(39))}"\nrequires-python = ">=3.11"\n\n'
+                f'[project.scripts]\n{package.replace("_", "-")} = "{package}.cli:main"\n\n'
                 '[project.optional-dependencies]\ndev = ["pytest>=8"]\n\n'
                 '[tool.pytest.ini_options]\ntestpaths = ["tests"]\n'
             ),
@@ -63,6 +74,25 @@ def preview_project(brief: ProjectBrief, template: str = "python-cli") -> Projec
             ),
         ),
         ProjectFilePreview(path="tests/test_cli.py", content=f"from {package}.cli import main\n\n\ndef test_main(capsys):\n    assert main() == 0\n    assert {brief.name!r} in capsys.readouterr().out\n"),
+        ProjectFilePreview(
+            path=".nexus/project/brief.json",
+            content=json.dumps(brief.model_dump(), indent=2, ensure_ascii=False) + "\n",
+        ),
+        ProjectFilePreview(
+            path=".nexus/project/architecture.md",
+            content=(
+                f"# Architecture proposal: {brief.name}\n\n"
+                "This is an initial proposal generated from the project brief. Review it before implementation.\n\n"
+                f"## Purpose\n\n{brief.description}\n\n"
+                f"## Intended users\n\n{brief.target_users or 'To be clarified'}\n\n"
+                "## Suggested boundaries\n\n"
+                + "\n".join(f"- {item}" for item in architecture)
+                + "\n\n## Milestones\n\n"
+                "1. Confirm the brief and project constraints.\n"
+                "2. Implement the smallest end-to-end feature.\n"
+                "3. Add automated tests and validate the documented setup.\n"
+            ),
+        ),
         ProjectFilePreview(path=".gitignore", content=".venv/\n__pycache__/\n.pytest_cache/\ndist/\nbuild/\n*.egg-info/\n"),
         ProjectFilePreview(path=".nexus/config/checks.json", content='{"checks": [{"name": "pytest", "command": ["python", "-m", "pytest"], "timeout_seconds": 300}]}\n'),
     ]
@@ -71,6 +101,7 @@ def preview_project(brief: ProjectBrief, template: str = "python-cli") -> Projec
         template=template,
         files=files,
         setup_commands=[["python", "-m", "pip", "install", "-e", ".[dev]"], ["python", "-m", "pytest"]],
+        architecture=architecture,
     )
 
 
@@ -84,10 +115,17 @@ def apply_project_preview(preview: ProjectPreview, destination: Path) -> list[st
         if relative.is_absolute() or ".." in relative.parts:
             raise ValueError(f"Unsafe generated path: {item.path}")
     root.mkdir(parents=True, exist_ok=True)
+    created: list[Path] = []
     for item in preview.files:
         target = root / item.path
         target.parent.mkdir(parents=True, exist_ok=True)
         if target.exists():
             raise FileExistsError(f"Refusing to overwrite existing file: {target}")
-        target.write_text(item.content, encoding="utf-8")
-    return [item.path for item in preview.files]
+        try:
+            target.write_text(item.content, encoding="utf-8")
+            created.append(target)
+        except OSError:
+            for created_path in reversed(created):
+                created_path.unlink(missing_ok=True)
+            raise
+    return [path.relative_to(root).as_posix() for path in created]

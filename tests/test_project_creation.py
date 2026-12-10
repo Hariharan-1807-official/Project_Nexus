@@ -17,13 +17,17 @@ def _brief(**overrides):
 
 
 def test_python_cli_preview_has_expected_files_and_tests():
-    preview = preview_project(_brief())
+    preview = preview_project(_brief(target_users="Bookkeepers", constraints=["Offline-first"]))
 
     paths = {item.path for item in preview.files}
     assert "README.md" in paths
     assert "pyproject.toml" in paths
     assert "src/tiny_ledger/cli.py" in paths
     assert "tests/test_cli.py" in paths
+    assert ".nexus/project/brief.json" in paths
+    assert ".nexus/project/architecture.md" in paths
+    assert "[project.scripts]" in next(item.content for item in preview.files if item.path == "pyproject.toml")
+    assert "Offline-first" in next(item.content for item in preview.files if item.path == "README.md")
     assert preview.setup_commands[-1] == ["python", "-m", "pytest"]
 
 

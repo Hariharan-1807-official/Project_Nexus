@@ -12,6 +12,8 @@ class ProjectBrief(BaseModel):
     stack: str = "python-cli"
     package_name: str = ""
     features: list[str] = Field(default_factory=list, max_length=12)
+    target_users: str = Field(default="", max_length=240)
+    constraints: list[str] = Field(default_factory=list, max_length=12)
 
     @field_validator("name")
     @classmethod
@@ -37,6 +39,14 @@ class ProjectBrief(BaseModel):
             raise ValueError("Each feature must be 120 characters or fewer.")
         return cleaned
 
+    @field_validator("constraints")
+    @classmethod
+    def clean_constraints(cls, values: list[str]) -> list[str]:
+        cleaned = [item.strip() for item in values if item.strip()]
+        if any(len(item) > 120 for item in cleaned):
+            raise ValueError("Each constraint must be 120 characters or fewer.")
+        return cleaned
+
 
 class ProjectFilePreview(BaseModel):
     path: str
@@ -48,3 +58,4 @@ class ProjectPreview(BaseModel):
     template: str
     files: list[ProjectFilePreview]
     setup_commands: list[list[str]] = Field(default_factory=list)
+    architecture: list[str] = Field(default_factory=list)
