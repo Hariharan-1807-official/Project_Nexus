@@ -1,4 +1,7 @@
 import pytest
+import subprocess
+import sys
+import os
 from typer.testing import CliRunner
 
 from nexus.cli.main import app
@@ -63,6 +66,24 @@ def test_brief_rejects_invalid_project_names():
 def test_unknown_template_is_rejected():
     with pytest.raises(ValueError, match="Unknown template"):
         preview_project(_brief(), template="unmaintained-stack")
+
+
+def test_python_api_template_generates_runnable_health_endpoint(tmp_path):
+    preview = preview_project(_brief(), template="python-api")
+    paths = {item.path for item in preview.files}
+    assert "src/tiny_ledger/api.py" in paths
+    assert "tests/test_api.py" in paths
+    assert "tests/test_cli.py" not in paths
+    assert "python-api" == preview.brief.stack
+
+    apply_project_preview(preview, tmp_path / "api-project")
+    project = tmp_path / "api-project"
+    env = dict(os.environ, PYTHONPATH=str(project / "src"))
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q"], cwd=project, env=env,
+        capture_output=True, text=True, timeout=20,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_clarification_questions_only_report_missing_brief_fields():

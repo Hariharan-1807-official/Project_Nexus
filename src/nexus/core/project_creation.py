@@ -11,7 +11,7 @@ from nexus.models.project import ProjectBrief, ProjectFilePreview, ProjectPrevie
 
 
 def available_templates() -> list[str]:
-    return ["python-cli"]
+    return ["python-cli", "python-api"]
 
 
 def clarification_questions(brief: ProjectBrief) -> list[str]:
@@ -41,6 +41,10 @@ def preview_project(brief: ProjectBrief, template: str = "python-cli") -> Projec
         raise ValueError(f"Unknown template '{template}'. Available templates: {', '.join(available_templates())}.")
 
     package = _package_name(brief)
+    if template == "python-api" and brief.stack == "python-cli":
+        brief = brief.model_copy(update={"stack": template})
+    elif brief.stack != template:
+        raise ValueError(f"Brief stack '{brief.stack}' does not match selected template '{template}'.")
     feature_lines = "\n".join(f"- {feature}" for feature in brief.features) or "- Define the first feature here"
     constraint_lines = "\n".join(f"- {constraint}" for constraint in brief.constraints) or "- None specified"
     architecture = [
@@ -48,6 +52,74 @@ def preview_project(brief: ProjectBrief, template: str = "python-cli") -> Projec
         f"Place application code in `src/{package}/` and automated checks in `tests/`.",
         "Use the standard library first; add runtime dependencies only when a feature requires them.",
     ]
+    extra_files: list[ProjectFilePreview] = []
+    if template == "python-api":
+        architecture = [
+            "Keep HTTP routing at the edge and move business rules into independently testable services.",
+            f"Place application code in `src/{package}/` and API tests in `tests/`.",
+            "Start with the Python standard library; add a framework only after API requirements are confirmed.",
+        ]
+        api_content = (
+            '"""Minimal API health handler using the Python standard library."""\n\n'
+            "from http.server import BaseHTTPRequestHandler, HTTPServer\n"
+            "import json\n\n\n"
+            "class Handler(BaseHTTPRequestHandler):\n"
+            "    def do_GET(self):\n"
+            "        if self.path != '/health':\n"
+            "            self.send_error(404)\n"
+            "            return\n"
+            "        body = json.dumps({'status': 'ok'}).encode('utf-8')\n"
+            "        self.send_response(200)\n"
+            "        self.send_header('Content-Type', 'application/json')\n"
+            "        self.send_header('Content-Length', str(len(body)))\n"
+            "        self.end_headers()\n"
+            "        self.wfile.write(body)\n\n\n"
+            "def main() -> None:\n"
+            "    HTTPServer(('127.0.0.1', 8000), Handler).serve_forever()\n\n\n"
+            "if __name__ == '__main__':\n"
+            "    main()\n"
+        )
+        test_content = (
+            "import json\n"
+            "from http.client import HTTPConnection\n"
+            "from threading import Thread\n"
+            f"from {package}.api import Handler\n"
+            "from http.server import HTTPServer\n\n\n"
+            "def test_health_endpoint():\n"
+            "    server = HTTPServer(('127.0.0.1', 0), Handler)\n"
+            "    thread = Thread(target=server.serve_forever, daemon=True)\n"
+            "    thread.start()\n"
+            "    try:\n"
+            "        connection = HTTPConnection('127.0.0.1', server.server_port, timeout=2)\n"
+            "        connection.request('GET', '/health')\n"
+            "        response = connection.getresponse()\n"
+            "        assert response.status == 200\n"
+            "        assert json.loads(response.read()) == {'status': 'ok'}\n"
+            "        connection.close()\n"
+            "    finally:\n"
+            "        server.shutdown()\n"
+            "        thread.join(timeout=2)\n"
+            "        server.server_close()\n"
+        )
+        extra_files = [
+            ProjectFilePreview(path=f"src/{package}/api.py", content=api_content),
+            ProjectFilePreview(path="tests/test_api.py", content=test_content),
+        ]
+    else:
+        extra_files = [
+            ProjectFilePreview(
+                path=f"src/{package}/cli.py",
+                content=(
+                    '"""Command line entry point."""\n\n'
+                    "def main() -> int:\n"
+                    f'    print("{brief.name}: {brief.description.replace(chr(34), chr(39))}")\n'
+                    "    return 0\n\n\n"
+                    'if __name__ == "__main__":\n'
+                    "    raise SystemExit(main())\n"
+                ),
+            ),
+            ProjectFilePreview(path="tests/test_cli.py", content=f"from {package}.cli import main\n\n\ndef test_main(capsys):\n    assert main() == 0\n    assert {brief.name!r} in capsys.readouterr().out\n"),
+        ]
     files = [
         ProjectFilePreview(
             path="README.md",
@@ -68,24 +140,13 @@ def preview_project(brief: ProjectBrief, template: str = "python-cli") -> Projec
                 f'[build-system]\nrequires = ["setuptools>=68"]\nbuild-backend = "setuptools.build_meta"\n\n'
                 f'[project]\nname = "{package.replace("_", "-")}"\nversion = "0.1.0"\n'
                 f'description = "{brief.description.replace(chr(34), chr(39))}"\nrequires-python = ">=3.11"\n\n'
-                f'[project.scripts]\n{package.replace("_", "-")} = "{package}.cli:main"\n\n'
+                f'[project.scripts]\n{package.replace("_", "-")} = "{package}.{("api" if template == "python-api" else "cli")}:main"\n\n'
                 '[project.optional-dependencies]\ndev = ["pytest>=8"]\n\n'
                 '[tool.pytest.ini_options]\ntestpaths = ["tests"]\n'
             ),
         ),
         ProjectFilePreview(path=f"src/{package}/__init__.py", content='"""Application package."""\n'),
-        ProjectFilePreview(
-            path=f"src/{package}/cli.py",
-            content=(
-                '"""Command line entry point."""\n\n'
-                "def main() -> int:\n"
-                f'    print("{brief.name}: {brief.description.replace(chr(34), chr(39))}")\n'
-                "    return 0\n\n\n"
-                'if __name__ == "__main__":\n'
-                "    raise SystemExit(main())\n"
-            ),
-        ),
-        ProjectFilePreview(path="tests/test_cli.py", content=f"from {package}.cli import main\n\n\ndef test_main(capsys):\n    assert main() == 0\n    assert {brief.name!r} in capsys.readouterr().out\n"),
+        *extra_files,
         ProjectFilePreview(
             path=".nexus/project/brief.json",
             content=json.dumps(brief.model_dump(), indent=2, ensure_ascii=False) + "\n",
