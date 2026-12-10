@@ -161,7 +161,7 @@ class TestTC62And65SwarmOrchestration:
                  reviewer_agent="antigravity",
                  verdict=ReviewVerdict.approve,
                  feedback="test review",
-             )):
+             )) as review:
             result = execute_swarm_plan(plan, tmp_path)
 
         assert isinstance(result, SwarmResult)
@@ -171,6 +171,9 @@ class TestTC62And65SwarmOrchestration:
         assert result.verification is not None
         assert result.verification.can_complete is True
         assert result.verification.changed_files == ["generated.txt"]
+        review_kwargs = review.call_args.kwargs
+        assert review_kwargs["changed_files"] == ["generated.txt"]
+        assert "agent work" in review_kwargs["diff_text"]
 
         # Verify handoff logs created in .nexus/memory/agent-handoffs.jsonl
         handoff_file = nexus_dir / "memory" / "agent-handoffs.jsonl"
@@ -263,7 +266,8 @@ class TestTC63CrossAgentPeerReview:
         assert isinstance(artifact, ReviewArtifact)
         assert artifact.author_agent == "codex"
         assert artifact.reviewer_agent == "antigravity"  # peer reviewer != author
-        assert artifact.verdict.value in ("approve", "request_changes")
+        assert artifact.review_status == "unavailable"
+        assert artifact.verdict == ReviewVerdict.comment
 
     def test_cli_review_command(self):
         with patch("nexus.core.review.reviewer.load_groq_api_key", return_value=None):

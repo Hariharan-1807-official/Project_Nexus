@@ -42,13 +42,13 @@ Capture dirty paths before the first agent runs, report only newly changed files
 
 Run project-configured argument-list commands through Warden, with explicit timeouts and outcomes. The check file is fingerprinted before agent execution, so agents cannot change the commands and have Nexus run them automatically. Missing or failed checks block a green source-changing mission result.
 
-### 3C — Evidence-linked review (next)
+### 3C — Evidence-linked review (implemented)
 
-Make reviews cite concrete changed files and lines. Exclude pre-existing local edits from the review input. Represent unavailable reviews as such, never as approval. Add optional security and dependency checks.
+Make reviews cite concrete changed files and lines. Exclude unrelated pre-existing local edits from review input and verify the collected diff matches the mission's changed-file evidence. Represent unavailable reviews as such, never as approval.
 
 **Exit criteria:** Completion summaries tie each claim to a diff, command result, or review finding; missing evidence cannot produce a green result.
 
-## Phase 4 — Guided project creation
+## Phase 4 — Guided project creation (next)
 
 Add a project brief, clarification flow, architecture proposal, milestones, and maintained starter templates for a deliberately small set of stacks. Show planned files and setup commands before applying them. Keep generated work in a new project directory and initialize project context and documentation.
 

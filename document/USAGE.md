@@ -269,8 +269,12 @@ Current product status:
 | Phase | Status | Commands |
 |---|---|---|
 | Phase 0 — Safe execution | ✅ Complete | Warden-gated agent invocations |
-| Phase 1A — Mission history | 🚧 In progress | `mission`, `missions`, `mission-show`, `swarm` |
-| Phase 1B — Recovery | 🚧 In progress | `mission-resume` with explicit retry flags |
+| Phase 1 — Durable missions and recovery | ✅ Complete | `mission`, `missions`, `mission-show`, `mission-resume`, `swarm` |
+| Phase 2 — Agent contracts and routing | ✅ Complete | `swarm` |
+| Phase 3 — Verification and review | 🚧 In progress | mission evidence, configured checks, evidence-linked peer review |
+| Phase 4 — Guided project creation | 🗺️ Planned | project brief and starter project workflow |
+| Phase 5 — Researcher and learning library | 🗺️ Planned | source-linked research proposals |
+| Phase 6 — Developer dashboard and integrations | 🗺️ Planned | local dashboard and workflow integrations |
 | Later phases | Planned | See roadmap |
 
 ---
@@ -331,4 +335,4 @@ Project_Nexus/
 
 ---
 
-*Last updated: Phase 6 complete (Production Ready).*
+*Last updated: 2026-12-10.*

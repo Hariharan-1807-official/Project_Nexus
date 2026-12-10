@@ -1,6 +1,7 @@
 import subprocess
 import json
 import sys
+from typer.testing import CliRunner
 
 from nexus.core.swarm.verification import (
     establish_execution_baseline,
@@ -9,8 +10,19 @@ from nexus.core.swarm.verification import (
 )
 from nexus.core.missions import MissionStore
 from nexus.models.planner import MissionPlan, TaskStep
-from nexus.models.planner import SwarmResult, StepStatus, VerificationCheck
+from nexus.models.planner import (
+    ReviewArtifact,
+    ReviewFinding,
+    ReviewVerdict,
+    SwarmResult,
+    StepStatus,
+    VerificationArtifact,
+    VerificationCheck,
+)
+from nexus.cli.main import app
 from nexus.models.warden import ActionCategory
+
+runner = CliRunner()
 
 
 def _git(root, *args):
@@ -198,3 +210,47 @@ def test_unapproved_project_check_is_not_executed(tmp_path):
 
     assert checks[0].status == "blocked"
     assert "declined" in checks[0].detail
+
+
+def test_mission_show_surfaces_saved_diff_checks_and_review_findings(tmp_path):
+    plan = _plan()
+    store = MissionStore(tmp_path)
+    store.save_plan(plan, status="completed")
+    result = SwarmResult(
+        mission_id=plan.mission_id,
+        status=StepStatus.completed,
+        steps_completed=1,
+        total_steps=1,
+        handoffs_logged=0,
+        summary="verified",
+        verification=VerificationArtifact(
+            baseline_available=True,
+            changed_files=["feature.py"],
+            checks=[VerificationCheck(name="tests", status="passed", summary="tests passed")],
+            can_complete=True,
+            summary="Verified one file.",
+        ),
+        review_artifact=ReviewArtifact(
+            review_id="review-test",
+            author_agent="codex",
+            reviewer_agent="antigravity",
+            verdict=ReviewVerdict.request_changes,
+            feedback="One issue found.",
+            changed_files=["feature.py"],
+            findings=[ReviewFinding(
+                file="feature.py",
+                line=4,
+                severity="medium",
+                issue="Missing validation.",
+                recommendation="Validate the input before use.",
+            )],
+        ),
+    )
+    store.save_result(result)
+
+    shown = runner.invoke(app, ["mission-show", plan.mission_id, "--path", str(tmp_path)])
+
+    assert shown.exit_code == 0, shown.output
+    assert "Verified one file" in shown.output
+    assert "tests passed" in shown.output
+    assert "feature.py:4" in shown.output

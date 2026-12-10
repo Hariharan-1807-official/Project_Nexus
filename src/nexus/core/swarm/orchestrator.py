@@ -16,10 +16,11 @@ from rich.console import Console
 from rich.table import Table
 from rich import box
 
-from nexus.models.planner import MissionPlan, SwarmResult, StepStatus, ReviewArtifact
+from nexus.models.planner import MissionPlan, SwarmResult, StepStatus, ReviewArtifact, ReviewVerdict
 from nexus.core.warden import WardenEngine, PermissionRequest, PermissionState
 from nexus.core.warden.prompt import prompt_approval
 from nexus.core.review.reviewer import perform_review
+from nexus.core.review.evidence import collect_mission_diff
 from nexus.core.memory import Memory
 from nexus.core.missions import MissionStore
 from nexus.core.swarm.contracts import resolve_step_agent, validate_mission_plan
@@ -299,7 +300,6 @@ def execute_swarm_plan(
         and verification.can_complete
         and verification.changed_files
         and not verification.overlapping_preexisting_files
-        and not plan.baseline_changed_paths
     ):
         console.print("[bold yellow]▶ Peer Review Phase[/bold yellow]")
 
@@ -315,12 +315,28 @@ def execute_swarm_plan(
             f"  [dim]{reviewer_name} reviewing changes…[/dim]",
             spinner="dots",
         ):
-            review_art = perform_review(
-                author_agent=last_agent,
-                summary_of_changes=last_output,
-                task_id=plan.mission_id,
-                root=root,
-            )
+            review_diff, review_error = collect_mission_diff(root, verification.changed_files)
+            if review_diff:
+                review_art = perform_review(
+                    author_agent=last_agent,
+                    summary_of_changes=last_output,
+                    task_id=plan.mission_id,
+                    root=root,
+                    diff_text=review_diff,
+                    changed_files=verification.changed_files,
+                )
+            else:
+                review_art = ReviewArtifact(
+                    review_id=f"review-unavailable-{plan.mission_id}",
+                    task_id=plan.mission_id,
+                    author_agent=last_agent,
+                    reviewer_agent=reviewer_name,
+                    verdict=ReviewVerdict.comment,
+                    feedback=f"Peer review unavailable: {review_error or 'mission diff could not be collected'}",
+                    review_status="unavailable",
+                    evidence_status="unavailable",
+                    changed_files=verification.changed_files,
+                )
 
         verdict_style = "green" if review_art.verdict.value == "approve" else "yellow"
         console.print(
@@ -328,6 +344,11 @@ def execute_swarm_plan(
             f"{review_art.verdict.value.upper()}[/{verdict_style}]"
         )
         console.print(f"  [dim]Feedback:[/dim] {review_art.feedback[:120]}")
+        for finding in review_art.findings:
+            console.print(
+                f"  [yellow]{finding.file}:{finding.line} [{finding.severity}][/yellow] "
+                f"{finding.issue} — {finding.recommendation}"
+            )
 
         if mem:
             mem.log_handoff(
@@ -341,8 +362,6 @@ def execute_swarm_plan(
         console.print("[yellow]Peer review skipped because the mission was cancelled.[/yellow]")
     elif not verification.changed_files or verification.overlapping_preexisting_files:
         console.print("[yellow]Peer review skipped because mission-specific diff evidence is unavailable.[/yellow]")
-    elif plan.baseline_changed_paths:
-        console.print("[yellow]Peer review skipped because pre-existing working-tree edits cannot yet be isolated from the review diff.[/yellow]")
 
     # ── Final summary table ────────────────────────────────────────────
     console.print()

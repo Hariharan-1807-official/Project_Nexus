@@ -63,6 +63,14 @@ class VerificationArtifact(BaseModel):
     summary: str
 
 
+class ReviewFinding(BaseModel):
+    file:           str
+    line:           int = Field(gt=0)
+    severity:       str
+    issue:          str
+    recommendation: str
+
+
 class ReviewArtifact(BaseModel):
     """Result of cross-agent peer review."""
     review_id:      str
@@ -71,6 +79,10 @@ class ReviewArtifact(BaseModel):
     reviewer_agent: str
     verdict:        ReviewVerdict
     feedback:       str
+    review_status:  str = "completed"
+    evidence_status: str = "available"
+    changed_files:  list[str] = Field(default_factory=list)
+    findings:       list[ReviewFinding] = Field(default_factory=list)
     reviewed_at:    datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
