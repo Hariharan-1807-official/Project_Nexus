@@ -2,7 +2,8 @@
 Swarm Orchestrator — Production-grade multi-agent execution pipeline.
 
 Enforces Warden security policy, dispatches tasks to registered Agent Adapters,
-and logs structured inter-agent handoff records to `.nexus/memory/agent-handoffs.jsonl`.
+logs structured inter-agent handoff records to `.nexus/memory/agent-handoffs.jsonl`,
+and provides Rich live progress output so users see every step executing.
 """
 
 from __future__ import annotations
@@ -10,26 +11,38 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Optional
 
+from rich.console import Console
+from rich.table import Table
+from rich import box
+
 from nexus.models.planner import MissionPlan, SwarmResult, StepStatus, ReviewArtifact
 from nexus.core.warden import WardenEngine, PermissionRequest, PermissionState
+from nexus.core.warden.prompt import prompt_approval
 from nexus.core.review.reviewer import perform_review
 from nexus.core.memory import Memory
 from nexus.agents import REGISTRY
+
+console = Console()
 
 
 def execute_swarm_plan(
     plan: MissionPlan,
     root: Path,
-    auto_approve_non_destructive: bool = True,
 ) -> SwarmResult:
     """
     Execute a multi-step MissionPlan through real Swarm Orchestration.
-    
-    1. Pre-checks Warden permission for each step.
-    2. Resolves registered agent instance from REGISTRY.
-    3. Runs step task execution.
-    4. Logs inter-agent handoffs to `.nexus/memory/agent-handoffs.jsonl`.
-    5. Triggers live git diff peer review upon completion.
+
+    Pipeline (visible to user):
+    1. Display mission overview table.
+    2. For each step:
+       a. Show step header with agent name and description.
+       b. Pre-check Warden permission — print decision.
+       c. Resolve registered agent instance from REGISTRY.
+       d. Run real agent CLI execution via agent.run_task().
+       e. Print step result (success/failure/blocked).
+       f. Log inter-agent handoff when agent switches.
+    3. Trigger live git diff peer review (agent-to-agent interaction).
+    4. Print final summary table.
     """
     warden = WardenEngine(root)
     mem = Memory(root) if (root / ".nexus").exists() else None
@@ -38,15 +51,33 @@ def execute_swarm_plan(
     handoffs_count = 0
     last_agent: Optional[str] = None
     last_output: str = ""
+    step_results: list[tuple[str, str, str]] = []  # (step_desc, agent, status)
 
-    for step in plan.steps:
+    total = len(plan.steps)
+
+    console.print()
+    console.print(f"[bold cyan]━━━ Swarm Pipeline: {plan.goal} ━━━[/bold cyan]")
+    console.print(f"[dim]Mission ID: {plan.mission_id} | Steps: {total}[/dim]")
+    console.print()
+
+    for i, step in enumerate(plan.steps, 1):
         step.status = StepStatus.in_progress
         agent_name = step.preferred_agent.lower()
 
-        # Resolve real Agent from REGISTRY
+        # ── Step header ────────────────────────────────────────────────
+        console.print(
+            f"[bold yellow]▶ Step {i}/{total}:[/bold yellow] "
+            f"[bold]{step.description}[/bold]"
+        )
+        console.print(
+            f"  [dim]Agent:[/dim] [cyan]{agent_name}[/cyan] | "
+            f"[dim]Action:[/dim] {step.action_category.value}"
+        )
+
+        # ── Resolve real Agent from REGISTRY ───────────────────────────
         agent_cls = REGISTRY.get(agent_name)
 
-        # Warden Pre-check
+        # ── Warden Pre-check ───────────────────────────────────────────
         req = PermissionRequest(
             agent=agent_name,
             action_category=step.action_category,
@@ -55,59 +86,150 @@ def execute_swarm_plan(
         )
         res = warden.evaluate(req)
 
-        # Check if permitted or auto-approved
-        if res.allowed or (auto_approve_non_destructive and res.state == PermissionState.approval):
-            # Execute step via Agent Adapter
+        is_allowed = res.allowed
+        if res.state == PermissionState.approval:
+            approved, session_grant = prompt_approval(req)
+            if approved:
+                is_allowed = True
+                if session_grant:
+                    warden.grant_session_approval(plan.mission_id, step.action_category)
+
+        if is_allowed:
+            if res.allowed:
+                console.print("  [green]🛡️ Warden: ALLOWED[/green] [dim](policy: allow)[/dim]")
+            else:
+                console.print("  [green]🛡️ Warden: APPROVED[/green] [dim](user decision)[/dim]")
+
+            # ── Execute step via Agent Adapter ─────────────────────────
             if agent_cls:
                 agent_instance = agent_cls()
-                exec_output = agent_instance.run_task(step.description, task_id=plan.mission_id, cwd=root)
-                step.output_summary = f"[{agent_name}] {exec_output}"
+                with console.status(
+                    f"  [dim]Running {agent_name}…[/dim]",
+                    spinner="dots",
+                ):
+                    exec_output = agent_instance.run_task(
+                        step.description,
+                        task_id=plan.mission_id,
+                        cwd=root,
+                        approved_actions={step.action_category},
+                    )
+                step.output_summary = exec_output
+                blocked = exec_output.startswith("BLOCKED by Warden")
+                execution_failed = blocked or "CLI failed:" in exec_output or "CLI is unavailable;" in exec_output
+                console.print(f"  [{'yellow' if blocked else 'red' if execution_failed else 'green'}]{'⏸' if blocked else '✗' if execution_failed else '✓'}[/{'yellow' if blocked else 'red' if execution_failed else 'green'}] {exec_output}")
+                if execution_failed:
+                    step.status = StepStatus.failed
+                    step_results.append((step.description[:40], agent_name, "⏸ blocked" if blocked else "✗ failed"))
+                    break
             else:
-                step.output_summary = f"Executed {step.description} via {agent_name}"
+                step.status = StepStatus.failed
+                step.output_summary = f"No adapter registered for '{agent_name}'; step was not executed."
+                console.print(f"  [red]✗[/red] {step.output_summary}")
+                step_results.append((step.description[:40], agent_name, "✗ failed"))
+                break
 
             step.status = StepStatus.completed
             completed_count += 1
-            last_output = step.output_summary
+            last_output = step.output_summary or ""
+            step_results.append((step.description[:40], agent_name, "✓ completed"))
 
-            # Log handoff if switching agents
+            # ── Log handoff if switching agents ────────────────────────
             if mem and last_agent and last_agent != agent_name:
                 mem.log_handoff(
                     from_agent=last_agent,
                     to_agent=agent_name,
                     task_id=plan.mission_id,
-                    summary=f"Handing off task '{step.description}'",
+                    summary=f"Handoff: '{step.description[:60]}'",
                 )
                 handoffs_count += 1
+                console.print(
+                    f"  [magenta]↗ Handoff:[/magenta] "
+                    f"[cyan]{last_agent}[/cyan] → [cyan]{agent_name}[/cyan]"
+                )
 
             last_agent = agent_name
+
         elif res.state == PermissionState.deny:
             step.status = StepStatus.failed
             step.output_summary = f"Blocked by Warden policy: {res.reason}"
+            console.print(f"  [red]✗ Warden: DENIED[/red] — {res.reason}")
+            step_results.append((step.description[:40], agent_name, "✗ denied"))
             break
-        else: # Approval required
+
+        else:
+            # Approval was declined; stop before running the agent.
             step.status = StepStatus.failed
-            step.output_summary = f"Requires human approval ({step.action_category.value})"
+            step.output_summary = f"Approval declined for {step.action_category.value}; no execution performed."
+            console.print(
+                f"  [yellow]⏸ Warden: APPROVAL DECLINED[/yellow] — "
+                f"{step.action_category.value}; execution stopped."
+            )
+            step_results.append((step.description[:40], agent_name, "⏸ needs approval"))
             break
 
-    overall_status = StepStatus.completed if completed_count == len(plan.steps) else StepStatus.failed
+        console.print()  # spacing between steps
 
-    # Trigger live peer review if at least 1 step completed
+    overall_status = (
+        StepStatus.completed if completed_count == len(plan.steps) else StepStatus.failed
+    )
+
+    # ── Trigger live peer review if at least 1 step completed ──────────
     review_art: Optional[ReviewArtifact] = None
     if completed_count > 0 and last_agent:
-        review_art = perform_review(
-            author_agent=last_agent,
-            summary_of_changes=last_output,
-            task_id=plan.mission_id,
-            root=root,
+        console.print("[bold yellow]▶ Peer Review Phase[/bold yellow]")
+
+        # Determine reviewer (different agent from last executor)
+        from nexus.core.review.reviewer import _REVIEWER_PAIRING
+        reviewer_name = _REVIEWER_PAIRING.get(last_agent, "antigravity")
+        console.print(
+            f"  [dim]Author:[/dim] [cyan]{last_agent}[/cyan] | "
+            f"[dim]Reviewer:[/dim] [cyan]{reviewer_name}[/cyan]"
         )
+
+        with console.status(
+            f"  [dim]{reviewer_name} reviewing changes…[/dim]",
+            spinner="dots",
+        ):
+            review_art = perform_review(
+                author_agent=last_agent,
+                summary_of_changes=last_output,
+                task_id=plan.mission_id,
+                root=root,
+            )
+
+        verdict_style = "green" if review_art.verdict.value == "approve" else "yellow"
+        console.print(
+            f"  [{verdict_style}]Review Verdict: "
+            f"{review_art.verdict.value.upper()}[/{verdict_style}]"
+        )
+        console.print(f"  [dim]Feedback:[/dim] {review_art.feedback[:120]}")
+
         if mem:
             mem.log_handoff(
                 from_agent=last_agent,
                 to_agent=review_art.reviewer_agent,
                 task_id=plan.mission_id,
-                summary=f"Submitted for peer review: {review_art.verdict.value}",
+                summary=f"Peer review: {review_art.verdict.value}",
             )
             handoffs_count += 1
+
+    # ── Final summary table ────────────────────────────────────────────
+    console.print()
+    table = Table(
+        title="Swarm Execution Summary",
+        box=box.ROUNDED,
+        show_header=True,
+        header_style="bold cyan",
+    )
+    table.add_column("Step", style="dim", width=42)
+    table.add_column("Agent", style="cyan")
+    table.add_column("Result")
+
+    for desc, agent, result in step_results:
+        color = "green" if "✓" in result else ("red" if "✗" in result else "yellow")
+        table.add_row(desc, agent, f"[{color}]{result}[/{color}]")
+
+    console.print(table)
 
     return SwarmResult(
         mission_id=plan.mission_id,
@@ -116,5 +238,8 @@ def execute_swarm_plan(
         total_steps=len(plan.steps),
         handoffs_logged=handoffs_count,
         review_artifact=review_art,
-        summary=f"Swarm pipeline completed {completed_count}/{len(plan.steps)} steps for mission {plan.mission_id}",
+        summary=(
+            f"Swarm pipeline completed {completed_count}/{total} steps "
+            f"for mission {plan.mission_id}"
+        ),
     )

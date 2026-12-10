@@ -73,11 +73,15 @@ class KiroAgent(Agent):
     # run()
     # ------------------------------------------------------------------
 
-    def run(self, task: Task, cwd: Optional[Path] = None) -> AgentResult:
+    def run(self, task: Task, cwd: Optional[Path] = None, approved_actions: Optional[set] = None) -> AgentResult:
         """
         Execute a task using `kiro chat "<prompt>" --mode agent`.
         Kiro processes the prompt in agent mode and returns when done.
         """
+        blocked = self._authorize_agent_actions(task, cwd, approved_actions)
+        if blocked:
+            return AgentResult(task_id=task.task_id, agent=self.NAME, success=False, error=blocked)
+
         exe = self._exe()
         if exe is None:
             return AgentResult(

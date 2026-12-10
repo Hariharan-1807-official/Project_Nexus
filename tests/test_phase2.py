@@ -26,6 +26,7 @@ from nexus.agents import REGISTRY
 from nexus.agents.base import Agent, resolve_executable
 from nexus.models.agent import AgentCapabilities, AgentResult, AgentStatus, InvocationMode
 from nexus.models.task import Task
+from nexus.models.warden import ActionCategory
 
 
 # ---------------------------------------------------------------------------
@@ -100,7 +101,7 @@ class TestTC22RunReturnsResult:
 
         # Mock _run_subprocess to return a successful result
         with patch.object(adapter, "_run_subprocess", return_value=(0, "hello world\n", "")):
-            result = adapter.run(task)
+            result = adapter.run(task, approved_actions={ActionCategory.execute_commands, ActionCategory.write_source})
 
         assert isinstance(result, AgentResult), (
             f"{name}.run() returned {type(result)}, expected AgentResult"
@@ -112,7 +113,7 @@ class TestTC22RunReturnsResult:
         task = _make_task()
 
         with patch.object(adapter, "_run_subprocess", return_value=(0, "ok", "")):
-            result = adapter.run(task)
+            result = adapter.run(task, approved_actions={ActionCategory.execute_commands, ActionCategory.write_source})
 
         assert result.task_id == task.task_id
 
@@ -122,7 +123,7 @@ class TestTC22RunReturnsResult:
         task = _make_task()
 
         with patch.object(adapter, "_run_subprocess", return_value=(0, "ok", "")):
-            result = adapter.run(task)
+            result = adapter.run(task, approved_actions={ActionCategory.execute_commands, ActionCategory.write_source})
 
         assert result.agent == name
 
@@ -132,7 +133,7 @@ class TestTC22RunReturnsResult:
         task = _make_task()
 
         with patch.object(adapter, "_run_subprocess", return_value=(0, "output", "")):
-            result = adapter.run(task)
+            result = adapter.run(task, approved_actions={ActionCategory.execute_commands, ActionCategory.write_source})
 
         assert result.success is True
 
@@ -142,7 +143,7 @@ class TestTC22RunReturnsResult:
         task = _make_task()
 
         with patch.object(adapter, "_run_subprocess", return_value=(1, "", "error text")):
-            result = adapter.run(task)
+            result = adapter.run(task, approved_actions={ActionCategory.execute_commands, ActionCategory.write_source})
 
         assert result.success is False
         assert result.error is not None
@@ -316,7 +317,7 @@ class TestTC25AdapterFailure:
         adapter = REGISTRY[name]()
         task = _make_task()
         with patch.object(adapter, "_exe", return_value=None):
-            result = adapter.run(task)
+            result = adapter.run(task, approved_actions={ActionCategory.execute_commands, ActionCategory.write_source})
         assert result.success is False
         assert result.error is not None
         assert len(result.error) > 0, f"{name}.run() returned empty error string"
@@ -327,7 +328,7 @@ class TestTC25AdapterFailure:
         adapter = REGISTRY[name]()
         task = _make_task()
         with patch.object(adapter, "_exe", return_value=None):
-            result = adapter.run(task)
+            result = adapter.run(task, approved_actions={ActionCategory.execute_commands, ActionCategory.write_source})
         # Should contain either a URL, a command, or the tool name
         error_lower = result.error.lower()
         assert any(
@@ -343,7 +344,7 @@ class TestTC25AdapterFailure:
         with patch.object(adapter, "_exe", return_value=None):
             try:
                 adapter.status()
-                adapter.run(task)
+                adapter.run(task, approved_actions={ActionCategory.execute_commands, ActionCategory.write_source})
             except Exception as exc:
                 pytest.fail(f"{name} raised {type(exc).__name__}: {exc}")
 

@@ -139,6 +139,7 @@ Project_Nexus/
 | [Implementation Plan](04-implementation-plan.md) | Build order with test cases |
 | [Usage Guide](USAGE.md) | How to use every command |
 | [Session Handoff](SESSION-HANDOFF.md) | Current state for session continuity |
+| [Development Roadmap](ROADMAP.md) | Phased product direction and exit criteria |
 
 ---
 

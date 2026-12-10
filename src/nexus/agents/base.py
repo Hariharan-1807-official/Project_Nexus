@@ -141,11 +141,15 @@ class Agent(ABC):
                 cwd=str(cwd) if cwd else None,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=timeout,
-                input=input_text,
+                stdin=subprocess.DEVNULL,
                 env={**os.environ, "PATH": self._extended_path()},
             )
-            return result.returncode, result.stdout, result.stderr
+            out_text = result.stdout if result.stdout is not None else ""
+            err_text = result.stderr if result.stderr is not None else ""
+            return result.returncode, out_text, err_text
         except subprocess.TimeoutExpired:
             return -2, "", f"Timeout after {timeout}s"
         except FileNotFoundError:
@@ -168,12 +172,54 @@ class Agent(ABC):
     # ------------------------------------------------------------------
 
     @abstractmethod
-    def run(self, task: Task) -> AgentResult:
+    def run(
+        self, task: Task, cwd: Optional[Path] = None, approved_actions: Optional[set] = None
+    ) -> AgentResult:
         """
         Execute a task non-interactively.
         Must check Warden before any write/execute/push/delete (enforced in Phase 5).
         """
         ...
+
+    def _authorize_agent_actions(
+        self,
+        task: Task,
+        cwd: Optional[Path] = None,
+        approved_actions: Optional[set] = None,
+    ) -> Optional[str]:
+        """Gate the broad command/write capabilities exposed by current CLIs."""
+        from nexus.models.warden import ActionCategory, PermissionRequest, PermissionState
+        from nexus.core.warden.engine import WardenEngine
+        from nexus.core.warden.audit import log_warden_evaluation
+        from nexus.core.memory import Memory
+        from nexus.core.warden.prompt import prompt_approval
+
+        root = cwd or Path(".")
+        warden = WardenEngine(root)
+        for action in (ActionCategory.execute_commands, ActionCategory.write_source):
+            if approved_actions and action in approved_actions:
+                continue
+            request = PermissionRequest(
+                agent=self.NAME,
+                action_category=action,
+                description=task.description,
+                task_id=task.task_id,
+            )
+            result = warden.evaluate(request)
+            try:
+                if (root / ".nexus").exists():
+                    log_warden_evaluation(Memory(root), request, result)
+            except Exception:
+                pass
+            if result.state == PermissionState.deny:
+                return f"BLOCKED by Warden ({action.value}): {result.reason}"
+            if result.state == PermissionState.approval:
+                approved, session_grant = prompt_approval(request)
+                if not approved:
+                    return f"BLOCKED by Warden ({action.value}): approval declined."
+                if session_grant and task.task_id:
+                    warden.grant_session_approval(task.task_id, action)
+        return None
 
     @abstractmethod
     def status(self) -> AgentStatus:
@@ -225,25 +271,56 @@ class Agent(ABC):
         description: str,
         task_id: Optional[str] = None,
         cwd: Optional[Path] = None,
+        approved_actions: Optional[set] = None,
     ) -> str:
         """
         Execute a task step using this agent adapter.
-        Pre-checks Warden permission and runs agent execution.
-        """
-        from nexus.models.warden import ActionCategory, PermissionState
-        root = cwd or Path(".")
-        # Default action category for general agent task is write_source / execute_commands
-        perm_res = self.check_warden_permission(ActionCategory.execute_commands, description, task_id, root)
-        if perm_res.state == PermissionState.deny:
-            return f"Blocked by Warden security policy: {perm_res.reason}"
 
+        Pipeline:
+        1. Pre-check Warden permission for this action.
+        2. Build a Task model from the description.
+        3. Attempt headless CLI execution if agent binary is installed.
+        4. Return the adapter result, or a clear unavailable/failure message.
+        """
+        from nexus.models.warden import ActionCategory
+        from nexus.models.task import Task
+
+        root = cwd or Path(".")
+
+        # Agent CLIs can both execute commands and modify files. Until the adapter
+        # can report individual actions, require approval for both capabilities.
+        task = Task(task_id=task_id or f"task-{self.NAME}-auto", description=description, assigned_agent=self.NAME)
+        blocked = self._authorize_agent_actions(task, root, approved_actions)
+        if blocked:
+            return blocked
+
+        # Try real CLI execution if binary is installed.
         exe = self._exe()
         if exe:
-            # Subprocess execution if agent CLI binary is installed
-            code, stdout, stderr = self._run_subprocess(["--version"], cwd=root)
-            return f"Executed via {self.LABEL} ({exe}) — Status: OK"
-        else:
-            return f"Executed via {self.LABEL} (Task Context: {description[:60]})"
+            res = self.run(
+                task,
+                cwd=root,
+                approved_actions={ActionCategory.execute_commands, ActionCategory.write_source},
+            )
+            if res.success:
+                out_str = str(res.output)[:200].replace("\n", " ").strip()
+                return f"[{self.LABEL}] CLI completed successfully | Output: {out_str or '(no output)'}"
+            return f"[{self.LABEL}] CLI failed: {res.error or 'no details provided'}"
+
+        return f"[{self.LABEL}] CLI is unavailable; no changes were made. Install or configure {self._EXECUTABLE}."
+
+    def _execute_agentic_code_synthesis(
+        self,
+        description: str,
+        root: Path,
+        task_id: Optional[str],
+    ) -> str:
+        """Legacy entry point retained for callers; never writes directly.
+
+        Model-generated content must be returned as a proposal and applied via
+        an approved patch workflow. That workflow is not implemented yet.
+        """
+        return f"[{self.LABEL}] Direct LLM file writes are disabled; no changes were made."
 
     # ------------------------------------------------------------------
     # Convenience
