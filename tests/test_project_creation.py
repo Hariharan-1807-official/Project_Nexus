@@ -60,6 +60,15 @@ def test_apply_refuses_nonempty_destination_without_overwriting(tmp_path):
     assert marker.read_text(encoding="utf-8") == "keep me"
 
 
+def test_apply_git_refuses_destination_inside_existing_worktree(tmp_path):
+    destination = tmp_path / "nested"
+
+    with pytest.raises(ValueError, match="already inside a Git worktree"):
+        apply_project_preview(preview_project(_brief()), destination, initialize_git=True)
+
+    assert not destination.exists()
+
+
 def test_brief_rejects_invalid_project_names():
     with pytest.raises(ValueError):
         _brief(name="../outside")

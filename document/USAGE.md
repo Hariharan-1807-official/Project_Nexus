@@ -63,7 +63,7 @@ nexus project-create "Tiny Ledger" -d "Track personal expenses from the command 
 nexus project-create "Tiny Ledger API" -d "Expose a small HTTP service" -o .\tiny-ledger-api --template python-api --feature "Health endpoint" --apply
 ```
 
-The maintained `python-cli` template includes an installable CLI, while `python-api` includes a standard-library HTTP health endpoint and a real ephemeral-port smoke test. Both include `pyproject.toml`, README, `.gitignore`, persisted brief, architecture proposal, an initial Nexus project context scan, and a pytest check. Each generated test suite runs successfully without external runtime packages. Nexus does not install dependencies or initialize Git automatically.
+The maintained `python-cli` template includes an installable CLI, while `python-api` includes a standard-library HTTP health endpoint and a real ephemeral-port smoke test. Both include `pyproject.toml`, README, `.gitignore`, persisted brief, architecture proposal, an initial Nexus project context scan, and a pytest check. Each generated test suite runs successfully without external runtime packages. Nexus does not install dependencies. Add `--git` with `--apply` to initialize a local repository; it creates no commit and refuses to nest inside an existing worktree.
 
 ### Research library (initial local workflow)
 

@@ -253,14 +253,18 @@ def project_create(
     for command in preview.setup_commands:
         console.print(f"  [dim]{' '.join(command)}[/dim]")
     if not apply:
+        if init_git:
+            console.print("[dim]A local Git repository will be initialized after you confirm with --apply.[/dim]")
         console.print("\n[dim]Preview only. Re-run with --apply to write these files.[/dim]")
         return
     try:
-        created = apply_project_preview(preview, destination)
-    except (OSError, ValueError) as exc:
+        created = apply_project_preview(preview, destination, initialize_git=init_git)
+    except (OSError, ValueError, RuntimeError) as exc:
         console.print(f"[red]✗[/red] Could not create project: {exc}")
         raise typer.Exit(2)
     console.print(f"\n[green]✓[/green] Created {len(created)} files. Run the setup commands above when ready.")
+    if init_git:
+        console.print("[green]✓[/green] Initialized a local Git repository; no files were staged or committed.")
 
 
 @app.command("research-sources")

@@ -5,6 +5,7 @@ from __future__ import annotations
 import keyword
 import json
 import re
+import subprocess
 from pathlib import Path
 
 from nexus.models.project import ProjectBrief, ProjectFilePreview, ProjectPreview
@@ -179,7 +180,7 @@ def preview_project(brief: ProjectBrief, template: str = "python-cli") -> Projec
     )
 
 
-def apply_project_preview(preview: ProjectPreview, destination: Path) -> list[str]:
+def apply_project_preview(preview: ProjectPreview, destination: Path, initialize_git: bool = False) -> list[str]:
     """Write preview files to a new/empty directory; never overwrite existing paths."""
     root = destination.expanduser().resolve()
     if root.exists() and (not root.is_dir() or any(root.iterdir())):
@@ -191,6 +192,22 @@ def apply_project_preview(preview: ProjectPreview, destination: Path) -> list[st
     normalized = [Path(item.path).as_posix() for item in preview.files]
     if len(set(normalized)) != len(normalized):
         raise ValueError("Preview contains duplicate output paths.")
+    if initialize_git:
+        probe = root
+        while not probe.exists() and probe != probe.parent:
+            probe = probe.parent
+        try:
+            existing_git = subprocess.run(
+                ["git", "rev-parse", "--is-inside-work-tree"],
+                cwd=probe,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            existing_git = None
+        if existing_git and existing_git.returncode == 0:
+            raise ValueError("Destination is already inside a Git worktree; refusing nested repository initialization.")
     root.mkdir(parents=True, exist_ok=True)
     created: list[Path] = []
     created_dirs: list[Path] = []
@@ -223,6 +240,23 @@ def apply_project_preview(preview: ProjectPreview, destination: Path) -> list[st
     except OSError:
         _rollback_generated(created, created_dirs)
         raise
+    if initialize_git:
+        try:
+            initialized = subprocess.run(
+                ["git", "init"],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=15,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            _rollback_generated(created, created_dirs)
+            raise RuntimeError(f"Could not initialize Git: {exc}") from exc
+        if initialized.returncode != 0:
+            _rollback_generated(created, created_dirs)
+            raise RuntimeError(initialized.stderr.strip() or "git init failed")
     return [path.relative_to(root).as_posix() for path in created]
 
 
