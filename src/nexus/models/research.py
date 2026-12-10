@@ -24,6 +24,7 @@ class ResearchFinding(BaseModel):
     summary: str = Field(min_length=1, max_length=2000)
     topics: list[str] = Field(default_factory=list, max_length=20)
     relevance: str = Field(default="", max_length=1000)
+    source_urls: list[HttpUrl] = Field(default_factory=list, max_length=10)
 
 
 class ResearchProposal(BaseModel):

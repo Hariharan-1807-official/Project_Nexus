@@ -1,4 +1,6 @@
 from datetime import date
+import json
+from unittest.mock import MagicMock, patch
 
 import pytest
 from typer.testing import CliRunner
@@ -11,6 +13,8 @@ from nexus.core.research import (
     set_trusted_sources,
     source_freshness,
     update_proposal_status,
+    fetch_trusted_page,
+    research_topic,
 )
 from nexus.core.scaffold import init_project
 from nexus.models.research import (
@@ -32,6 +36,8 @@ def test_trusted_domains_are_https_domain_scoped(tmp_path):
     assert not is_trusted_source(tmp_path, "http://docs.python.org/3/library/venv.html")
     assert not is_trusted_source(tmp_path, "https://python.org.attacker.invalid/page")
     assert not is_trusted_source(tmp_path, "https://evilpython.org/page")
+    assert not is_trusted_source(tmp_path, "https://user:secret@docs.python.org/page")
+    assert not is_trusted_source(tmp_path, "https://docs.python.org:8443/page")
 
 
 def test_invalid_trusted_domain_rejected(tmp_path):
@@ -137,3 +143,125 @@ def test_research_cli_requires_trusted_domain(tmp_path):
     ])
     assert denied.exit_code == 2
     assert "trusted domain" in denied.output
+
+
+def test_trusted_fetch_strips_markup_and_enforces_response_limit(tmp_path):
+    set_trusted_sources(tmp_path, ["python.org"])
+
+    class Response:
+        headers = {"Content-Type": "text/html; charset=utf-8"}
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self, size): return b"<html><script>ignore()</script><p>Virtual environments isolate dependencies.</p></html>"
+
+    opener = MagicMock()
+    opener.open.return_value = Response()
+    with patch("nexus.core.research.urllib.request.build_opener", return_value=opener):
+        page_text = fetch_trusted_page(tmp_path, "https://docs.python.org/page")
+    assert "Virtual environments isolate dependencies." in page_text
+    assert "ignore()" not in page_text
+
+    oversized = MagicMock()
+    oversized.headers = {"Content-Type": "text/plain"}
+    oversized.__enter__.return_value = oversized
+    oversized.read.return_value = b"x" * 101
+    opener.open.return_value = oversized
+    with patch("nexus.core.research.urllib.request.build_opener", return_value=opener):
+        with pytest.raises(ValueError, match="1 MB response limit"):
+            fetch_trusted_page(tmp_path, "https://docs.python.org/page", max_bytes=100)
+
+
+def test_trusted_fetch_rejects_untrusted_redirect(tmp_path):
+    set_trusted_sources(tmp_path, ["python.org"])
+    captured = {}
+
+    class Opener:
+        def open(self, request, timeout):
+            handler = captured["handler"]
+            return handler.redirect_request(request, None, 302, "Found", {}, "https://attacker.invalid/steal")
+
+    def build_opener(handler):
+        captured["handler"] = handler
+        return Opener()
+
+    with patch("nexus.core.research.urllib.request.build_opener", side_effect=build_opener):
+        with pytest.raises(ValueError, match="outside the trusted"):
+            fetch_trusted_page(tmp_path, "https://docs.python.org/page")
+
+
+def test_research_topic_filters_untrusted_urls_and_matches_fetched_evidence(tmp_path):
+    set_trusted_sources(tmp_path, ["python.org"])
+    source_result = {
+        "sources": [
+            {"url": "https://docs.python.org/3/library/venv.html", "title": "Python venv"},
+            {"url": "https://attacker.invalid/page", "title": "Untrusted"},
+        ],
+    }
+    extraction_result = {
+        "findings": [
+            {"summary": "Virtual environments isolate dependencies", "topics": ["python"], "relevance": "starter setup", "source_urls": ["https://docs.python.org/3/library/venv.html"]},
+            {"summary": "Unsubstantiated unrelated claim", "topics": [], "relevance": "", "source_urls": ["https://attacker.invalid/page"]},
+        ],
+        "proposals": [{
+            "title": "Improve setup docs",
+            "rationale": "The official docs support isolated dependencies.",
+            "suggested_change": "Add venv instructions to starter README.",
+            "source_urls": ["https://docs.python.org/3/library/venv.html"],
+        }],
+    }
+    provider_responses = []
+    for result in (source_result, extraction_result):
+        provider_response = MagicMock()
+        provider_response.__enter__.return_value = provider_response
+        provider_response.read.return_value = json.dumps({
+            "choices": [{"message": {"content": json.dumps(result)}}],
+        }).encode("utf-8")
+        provider_responses.append(provider_response)
+    page_response = MagicMock()
+    page_response.headers = {"Content-Type": "text/html"}
+    page_response.__enter__.return_value = page_response
+    page_response.read.return_value = b"Virtual environments isolate dependencies. Use python -m venv to create them."
+    opener = MagicMock()
+    opener.open.return_value = page_response
+
+    with patch("nexus.core.router.llm_router.load_groq_api_key", return_value="test-key"), \
+         patch("nexus.core.research.urllib.request.urlopen", side_effect=provider_responses) as provider_call, \
+         patch("nexus.core.research.urllib.request.build_opener", return_value=opener):
+        record = research_topic(tmp_path, "How do Python virtual environments isolate dependencies?")
+
+    assert len(record.sources) == 1
+    assert len(record.findings) == 1
+    assert record.findings[0].summary == "Virtual environments isolate dependencies"
+    assert len(record.proposals) == 1
+    assert record.proposals[0].status == ProposalStatus.proposed
+    assert opener.open.call_count == 1
+    extraction_request = json.loads(provider_call.call_args_list[1].args[0].data)
+    assert "Virtual environments isolate dependencies" in extraction_request["messages"][1]["content"]
+    assert "https://docs.python.org/3/library/venv.html" in extraction_request["messages"][1]["content"]
+
+
+def test_research_topic_does_not_fetch_urls_from_untrusted_domains(tmp_path):
+    set_trusted_sources(tmp_path, ["python.org"])
+    response = MagicMock()
+    response.__enter__.return_value = response
+    response.read.return_value = json.dumps({"choices": [{"message": {"content": json.dumps({
+        "sources": [{"url": "https://evil.invalid/page", "title": "bad"}],
+    })}}]}).encode("utf-8")
+    with patch("nexus.core.router.llm_router.load_groq_api_key", return_value="test-key"), \
+         patch("nexus.core.research.urllib.request.urlopen", return_value=response), \
+         patch("nexus.core.research.urllib.request.build_opener") as build_opener:
+        with pytest.raises(ValueError, match="no fetchable trusted"):
+            research_topic(tmp_path, "bounded test topic")
+    build_opener.assert_not_called()
+
+
+def test_research_cli_warden_denial_blocks_provider_request(tmp_path):
+    config = tmp_path / ".nexus/config/permissions.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(json.dumps({"nexus": {"network": "deny"}}), encoding="utf-8")
+    with patch("nexus.core.research.research_topic") as researcher:
+        result = CliRunner().invoke(app, ["research-topic", "new Python release", "--path", str(tmp_path)])
+
+    assert result.exit_code == 2
+    assert "denied" in result.output
+    researcher.assert_not_called()

@@ -318,13 +318,57 @@ def research_add(
         record = save_research(
             root,
             sources=[ResearchSource(url=url, title=title, retrieved_on=__import__("datetime").date.today(), domain=url.split("/")[2])],
-            findings=[ResearchFinding(summary=summary, topics=topic, relevance=relevance)],
+            findings=[ResearchFinding(summary=summary, topics=topic, relevance=relevance, source_urls=[url])],
             proposals=proposals,
         )
     except (ValueError, OSError) as exc:
         console.print(f"[red]✗[/red] Could not save research: {exc}")
         raise typer.Exit(2)
     console.print(f"[green]✓[/green] Saved {record.research_id} with {len(record.sources)} source(s) and {len(record.proposals)} proposal(s).")
+
+
+@app.command("research-topic")
+def research_topic(
+    topic: str = typer.Argument(..., help="Bounded research topic, up to 400 characters"),
+    path: Optional[Path] = typer.Option(None, "--path", help="Project root"),
+) -> None:
+    """Research a topic from configured trusted domains using the configured provider."""
+    from nexus.core.research import research_topic as run_research_topic
+    from nexus.core.warden.audit import log_warden_evaluation
+    from nexus.core.warden.prompt import prompt_approval
+    from nexus.models.warden import ActionCategory, PermissionRequest
+
+    root = _resolve_root(path)
+    if not topic.strip() or len(topic) > 400:
+        console.print("[red]✗[/red] Topic must contain between 1 and 400 characters.")
+        raise typer.Exit(2)
+    request = PermissionRequest(
+        agent="nexus",
+        action_category=ActionCategory.network,
+        description=f"Send research topic to configured provider and fetch up to five trusted pages: {topic.strip()}",
+    )
+    warden = WardenEngine(root)
+    decision = warden.evaluate(request)
+    if (root / ".nexus").exists():
+        try:
+            log_warden_evaluation(Memory(root), request, decision)
+        except OSError:
+            pass
+    if decision.state == PermissionState.deny:
+        console.print(f"[red]✗[/red] Warden denied research network access: {decision.reason}")
+        raise typer.Exit(2)
+    if decision.state == PermissionState.approval:
+        approved, _ = prompt_approval(request)
+        if not approved:
+            console.print("[yellow]Research cancelled; no network request was made.[/yellow]")
+            raise typer.Exit(2)
+    try:
+        with console.status("[dim]Researching trusted sources…[/dim]", spinner="dots"):
+            record = run_research_topic(root, topic)
+    except (ValueError, RuntimeError, OSError) as exc:
+        console.print(f"[red]✗[/red] Research unavailable: {exc}")
+        raise typer.Exit(2)
+    console.print(f"[green]✓[/green] Saved research {record.research_id}: {len(record.sources)} source(s), {len(record.findings)} finding(s), {len(record.proposals)} proposal(s).")
 
 
 @app.command("research-list")

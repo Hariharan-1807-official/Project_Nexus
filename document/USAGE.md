@@ -67,10 +67,11 @@ The maintained `python-cli` template includes an installable CLI, while `python-
 
 ### Research library (initial local workflow)
 
-Configure trusted domains, record findings copied from official documentation/release notes/advisories, and list the source-linked research history. Research entry is manual in this slice; Nexus does not fetch pages or crawl the web automatically. Records live in `.nexus/research/records/` and the domain allowlist lives in `.nexus/research/trusted-sources.json`.
+Configure trusted domains and record findings manually, or ask the bounded researcher to select trusted pages and extract source-cited findings. `research-topic` requires Warden network approval, fetches at most five HTTPS pages from the allowlist, caps each page at 1 MB and its provider excerpt at 12,000 characters, and stores findings/proposals separately for review. It does not crawl the open web. Records live in `.nexus/research/records/` and the domain allowlist lives in `.nexus/research/trusted-sources.json`.
 
 ```powershell
 nexus research-sources docs.python.org python.org
+nexus research-topic "How should a Python CLI isolate development dependencies?" --path .
 nexus research-add --url https://docs.python.org/3/library/venv.html --title "Python virtual environments" --summary "Virtual environments isolate project dependencies." --topic python --relevance "Starter setup guidance" --path .
 nexus research-list --path .
 ```

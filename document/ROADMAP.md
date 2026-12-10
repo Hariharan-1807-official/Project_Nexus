@@ -56,7 +56,7 @@ The first slices add a validated and persisted project brief, `nexus project-cre
 
 ## Phase 5 — Researcher and learning library (in progress)
 
-Initial local workflow implemented: configure trusted HTTPS domains; manually record source-linked findings with retrieval dates, topics, and relevance; list research records; and record accepted/rejected proposal decisions. Records are project-local and proposals never silently change templates or policy. Next: bounded web fetching, durable user-level research across projects, and source freshness checks.
+Initial workflow implemented: configure trusted HTTPS domains; manually record source-linked findings; or run a bounded provider researcher that selects allowlisted pages, fetches their text, and extracts findings/proposals citing those fetched URLs. Warden gates outbound research, source age is shown, and proposal decisions are append-only audit events. Records are project-local and proposals never silently change templates or policy. Next: durable user-level research across projects, source freshness updates, and asynchronous scheduled learning.
 
 **Exit criteria:** Every accepted recommendation is source-linked, reviewable, versioned, and reversible; research storage is separate from project-specific decisions.
 
