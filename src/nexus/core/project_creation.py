@@ -14,6 +14,18 @@ def available_templates() -> list[str]:
     return ["python-cli"]
 
 
+def clarification_questions(brief: ProjectBrief) -> list[str]:
+    """Return missing high-value decisions before generating a project preview."""
+    questions: list[str] = []
+    if not brief.target_users:
+        questions.append("Who will use this project first?")
+    if not brief.features:
+        questions.append("What is the first end-to-end feature it should support?")
+    if not brief.constraints:
+        questions.append("Are there important constraints such as offline use, platform, or data storage?")
+    return questions
+
+
 def _package_name(brief: ProjectBrief) -> str:
     candidate = brief.package_name.strip() or brief.name.lower().replace("-", "_").replace(" ", "_")
     candidate = re.sub(r"[^a-zA-Z0-9_]", "_", candidate)
@@ -114,18 +126,38 @@ def apply_project_preview(preview: ProjectPreview, destination: Path) -> list[st
         relative = Path(item.path)
         if relative.is_absolute() or ".." in relative.parts:
             raise ValueError(f"Unsafe generated path: {item.path}")
+    normalized = [Path(item.path).as_posix() for item in preview.files]
+    if len(set(normalized)) != len(normalized):
+        raise ValueError("Preview contains duplicate output paths.")
     root.mkdir(parents=True, exist_ok=True)
     created: list[Path] = []
+    created_dirs: list[Path] = []
     for item in preview.files:
         target = root / item.path
+        missing_dirs: list[Path] = []
+        parent = target.parent
+        while parent != root and not parent.exists():
+            missing_dirs.append(parent)
+            parent = parent.parent
         target.parent.mkdir(parents=True, exist_ok=True)
+        created_dirs.extend(reversed(missing_dirs))
         if target.exists():
+            _rollback_generated(created, created_dirs)
             raise FileExistsError(f"Refusing to overwrite existing file: {target}")
         try:
             target.write_text(item.content, encoding="utf-8")
             created.append(target)
         except OSError:
-            for created_path in reversed(created):
-                created_path.unlink(missing_ok=True)
+            _rollback_generated(created, created_dirs)
             raise
     return [path.relative_to(root).as_posix() for path in created]
+
+
+def _rollback_generated(files: list[Path], directories: list[Path]) -> None:
+    for path in reversed(files):
+        path.unlink(missing_ok=True)
+    for path in reversed(directories):
+        try:
+            path.rmdir()
+        except OSError:
+            pass

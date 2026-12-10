@@ -50,7 +50,7 @@ Make reviews cite concrete changed files and lines. Exclude unrelated pre-existi
 
 ## Phase 4 — Guided project creation (in progress)
 
-The first slice adds a validated project brief, `nexus project-create` preview/apply flow, and a maintained `python-cli` template. Preview lists files and setup commands; apply writes only into a new or empty destination and does not run commands. Next: persisted project briefs, interactive clarification, and additional tested templates.
+The first slices add a validated and persisted project brief, `nexus project-create` preview/apply flow, a clarification checklist, and a maintained `python-cli` template with architecture proposal and milestones. Preview lists files and setup commands; apply writes only into a new or empty destination and does not run commands. The generated installation workflow still needs an online validation run; this environment could not fetch build dependencies. Next: interactive clarification and additional tested templates.
 
 **Exit criteria:** A user can create a starter project from a brief, understand its chosen structure, run its documented checks, and resume the setup mission.
 

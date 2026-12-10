@@ -236,6 +236,16 @@ def project_create(
     console.print(f"\n[bold cyan]Project preview:[/bold cyan] {preview.brief.name}")
     console.print(f"[dim]Template: {preview.template} | Destination: {destination.expanduser().resolve()}[/dim]")
     console.print(f"[dim]Description: {preview.brief.description}[/dim]\n")
+    questions = clarification_questions(brief)
+    if questions:
+        console.print("[yellow]Clarify these before treating the plan as final:[/yellow]")
+        for question in questions:
+            console.print(f"  ? {question}")
+        console.print()
+    console.print("[bold]Architecture proposal:[/bold]")
+    for decision in preview.architecture:
+        console.print(f"  • {decision}")
+    console.print()
     for item in preview.files:
         console.print(f"  [green]+[/green] {item.path}")
     console.print("\n[bold]Setup commands (shown only; Nexus will not run them):[/bold]")

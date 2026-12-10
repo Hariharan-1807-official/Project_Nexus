@@ -2,7 +2,7 @@ import pytest
 from typer.testing import CliRunner
 
 from nexus.cli.main import app
-from nexus.core.project_creation import apply_project_preview, preview_project
+from nexus.core.project_creation import apply_project_preview, clarification_questions, preview_project
 from nexus.models.project import ProjectBrief
 
 
@@ -63,6 +63,24 @@ def test_brief_rejects_invalid_project_names():
 def test_unknown_template_is_rejected():
     with pytest.raises(ValueError, match="Unknown template"):
         preview_project(_brief(), template="unmaintained-stack")
+
+
+def test_clarification_questions_only_report_missing_brief_fields():
+    sparse = ProjectBrief(name="Starter", description="A useful app")
+    complete = _brief(target_users="Accountants", constraints=["Offline first"])
+
+    assert len(clarification_questions(sparse)) == 3
+    assert clarification_questions(complete) == []
+
+
+def test_apply_rolls_back_files_if_preview_contains_duplicate_paths(tmp_path):
+    preview = preview_project(_brief())
+    preview.files.append(preview.files[0].model_copy())
+    destination = tmp_path / "duplicate"
+
+    with pytest.raises(ValueError, match="duplicate"):
+        apply_project_preview(preview, destination)
+    assert not destination.exists()
 
 
 def test_cli_preview_does_not_create_destination(tmp_path):
