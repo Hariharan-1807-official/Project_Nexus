@@ -18,9 +18,9 @@ This roadmap is based on the current repository and the product goal: help a dev
 
 Persist plans, step state, status, results, timestamps, and an append-only event history in a project-local SQLite database. Expose `nexus missions` and `nexus mission-show <id>` so plans and completed/failed work remain inspectable across CLI runs.
 
-### 1B — Safe recovery controls (next)
+### 1B — Safe recovery controls (in progress)
 
-Add pause/cancel/retry/resume with explicit handling for a process that stopped while an agent was running. A potentially side-effecting interrupted step must be reconciled before it is retried; never replay it silently.
+Add resume with explicit handling for a process that stopped while an agent was running. A potentially side-effecting interrupted step must be reconciled before it is retried; never replay it silently. Current CLI requires `--retry-interrupted` for in-flight work and `--retry-failed` for failed steps. Pause/cancel controls remain future work.
 
 **Exit criteria:** A mission can resume after process termination without replaying completed steps, ambiguous in-flight work is clearly surfaced, and its state can be reconstructed from project data.
 

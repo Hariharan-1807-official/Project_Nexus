@@ -97,7 +97,23 @@ class MissionStore:
                     "UPDATE missions SET goal = ?, status = ?, updated_at = ?, plan_json = ? WHERE mission_id = ?",
                     (plan.goal, status, now, self._json(snapshot), plan.mission_id),
                 )
-            self._event(db, plan.mission_id, "plan_updated", {"status": status, "steps": len(plan.steps)})
+            self._event(
+                db,
+                plan.mission_id,
+                "plan_updated",
+                {
+                    "status": status,
+                    "steps": [
+                        {
+                            "step_id": step.step_id,
+                            "status": step.status.value,
+                            "agent": step.preferred_agent,
+                            "output_summary": step.output_summary,
+                        }
+                        for step in plan.steps
+                    ],
+                },
+            )
 
     def set_status(self, mission_id: str, status: str, *, error: Optional[str] = None) -> None:
         with self._connect() as db:

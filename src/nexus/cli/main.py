@@ -966,6 +966,40 @@ def mission_show(
     console.print(f"[dim]History events: {len(record['events'])}[/dim]")
 
 
+@app.command("mission-resume")
+def mission_resume(
+    mission_id: str = typer.Argument(..., help="Mission ID from `nexus missions`"),
+    retry_failed: bool = typer.Option(False, "--retry-failed", help="Explicitly retry failed steps"),
+    retry_interrupted: bool = typer.Option(False, "--retry-interrupted", help="Explicitly retry an in-flight step that may have changed files"),
+    project_root: Optional[Path] = typer.Option(None, "--path", "-p", help="Project root directory"),
+) -> None:
+    """Resume pending work; require explicit opt-in for failed or interrupted steps."""
+    root = _resolve_root(project_root)
+    store = MissionStore(root)
+    record = store.get(mission_id)
+    if record is None:
+        console.print(f"[red]Mission not found:[/red] {mission_id}")
+        raise typer.Exit(1)
+    if record["status"] == StepStatus.completed.value:
+        console.print(f"[dim]Mission {mission_id} is already complete.[/dim]")
+        return
+
+    plan = MissionPlan.model_validate(record["plan"])
+    interrupted = [step for step in plan.steps if step.status == StepStatus.in_progress]
+    failed = [step for step in plan.steps if step.status == StepStatus.failed]
+    if interrupted and not retry_interrupted:
+        console.print("[yellow]Resume paused:[/yellow] an in-flight step may have changed files. Inspect the work, then pass --retry-interrupted to run it again.")
+        raise typer.Exit(2)
+    if failed and not retry_failed:
+        console.print("[yellow]Resume paused:[/yellow] failed steps require an explicit retry decision. Pass --retry-failed after inspecting the work.")
+        raise typer.Exit(2)
+
+    for step in interrupted + failed:
+        step.status = StepStatus.pending
+    result = execute_swarm_plan(plan, root)
+    console.print(f"[bold]Mission status:[/bold] {result.status.value} ({result.steps_completed}/{result.total_steps} steps)")
+
+
 @app.command()
 def swarm(
     goal: str = typer.Argument(..., help="High-level goal to execute via Swarm Orchestration"),
@@ -1242,6 +1276,9 @@ _SHELL_COMMANDS = {
     "pr":          "Create a GitHub pull request",
     "warden":      "View/manage security permissions matrix",
     "mission":     "Decompose high-level goal into task steps",
+    "missions":    "List saved mission plans and runs",
+    "mission-show":"Inspect a saved mission and its progress",
+    "mission-resume": "Resume pending work with explicit retry decisions",
     "swarm":       "Execute multi-agent swarm pipeline",
     "review":      "Run cross-agent peer review",
     "solve":       "End-to-end issue resolution workflow",
@@ -1368,6 +1405,30 @@ def _dispatch_shell_line(line: str) -> bool:
     if cmd == "mission":
         goal_text = " ".join(args) if args else "General project maintenance"
         _run_typer_command(mission, goal_text)
+        return True
+
+    if cmd == "missions":
+        _run_typer_command(missions, None, 30)
+        return True
+
+    if cmd == "mission-show":
+        if not args:
+            console.print("[red]✗[/red] Usage: mission-show <mission-id>")
+        else:
+            _run_typer_command(mission_show, args[0], None)
+        return True
+
+    if cmd == "mission-resume":
+        if not args:
+            console.print("[red]✗[/red] Usage: mission-resume <mission-id> [--retry-failed] [--retry-interrupted]")
+        else:
+            _run_typer_command(
+                mission_resume,
+                args[0],
+                "--retry-failed" in args[1:],
+                "--retry-interrupted" in args[1:],
+                None,
+            )
         return True
 
     if cmd == "swarm":

@@ -236,9 +236,12 @@ nexus mission "Build a notes CLI"       # plan and save a mission
 nexus missions                           # list saved missions
 nexus mission-show mission-<id>          # inspect plan, progress, and event count
 nexus swarm "Add a health endpoint"      # plan and execute; persist step transitions
+nexus mission-resume mission-<id>        # resume pending steps
+nexus mission-resume mission-<id> --retry-failed
+nexus mission-resume mission-<id> --retry-interrupted
 ```
 
-Mission snapshots and transitions are stored in SQLite; each transition appends an event so history survives later updates. Pause/resume and safe retry are still being built. If a process stops during an agent action, Nexus does not yet offer automatic recovery.
+Mission snapshots and transitions are stored in SQLite; each transition appends the step state and output summary so history survives later updates. Resume skips completed steps. Failed steps require `--retry-failed`; interrupted in-flight steps require `--retry-interrupted` because they may have changed files before the process stopped. Pause and cancel controls are still being built.
 
 See [ROADMAP.md](ROADMAP.md) for the phases and their exit criteria.
 
@@ -248,7 +251,7 @@ Current product status:
 |---|---|---|
 | Phase 0 — Safe execution | ✅ Complete | Warden-gated agent invocations |
 | Phase 1A — Mission history | 🚧 In progress | `mission`, `missions`, `mission-show`, `swarm` |
-| Phase 1B — Recovery | Planned | Pause, resume, retry, interruption handling |
+| Phase 1B — Recovery | 🚧 In progress | `mission-resume` with explicit retry flags |
 | Later phases | Planned | See roadmap |
 
 ---

@@ -70,7 +70,7 @@ nexus
 |---|---|---|---|
 | Phase 0 — Safe execution | Warden gates, truthful failures, direct-write removal | ✅ Complete | See current pytest suite |
 | Phase 1A — Mission history | Persisted plans, step state, event history, inspect commands | 🚧 In progress | See current pytest suite |
-| Phase 1B — Recovery | Safe pause, resume, retry, and interruption handling | Planned | — |
+| Phase 1B — Recovery | Safe resume with explicit failed/interrupted retries | 🚧 In progress | See current pytest suite |
 | Phase 2 — Agent contracts | Adapter reliability, capability-aware routing | Planned | — |
 | Phase 3 — Verification | Evidence-based review and project checks | Planned | — |
 | Phase 4 — Project creation | Briefs, blueprints, and starter templates | Planned | — |

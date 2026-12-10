@@ -1,6 +1,7 @@
 """Tests for durable mission snapshots and inspectable event history."""
 
 from typer.testing import CliRunner
+from unittest.mock import patch
 
 from nexus.core.missions import MissionStore
 from nexus.core.planner.engine import decompose_mission
@@ -67,3 +68,56 @@ def test_mission_commands_show_saved_plan(tmp_path):
     shown = runner.invoke(app, ["mission-show", mission_id, "--path", str(tmp_path)])
     assert shown.exit_code == 0
     assert "History events: 1" in shown.output
+
+
+def test_resume_refuses_interrupted_step_without_explicit_retry(tmp_path):
+    plan = decompose_mission("Build a small API", tmp_path)
+    plan.steps[0].status = StepStatus.in_progress
+    store = MissionStore(tmp_path)
+    store.save_plan(plan, status="running")
+
+    with patch("nexus.cli.main.execute_swarm_plan") as execute:
+        result = runner.invoke(app, ["mission-resume", plan.mission_id, "--path", str(tmp_path)])
+
+    assert result.exit_code == 2
+    assert "may have changed files" in result.output
+    execute.assert_not_called()
+
+
+def test_resume_refuses_failed_step_without_explicit_retry(tmp_path):
+    plan = decompose_mission("Build a small API", tmp_path)
+    plan.steps[0].status = StepStatus.failed
+    store = MissionStore(tmp_path)
+    store.save_plan(plan, status="failed")
+
+    with patch("nexus.cli.main.execute_swarm_plan") as execute:
+        result = runner.invoke(app, ["mission-resume", plan.mission_id, "--path", str(tmp_path)])
+
+    assert result.exit_code == 2
+    assert "failed steps require an explicit retry decision" in result.output
+    execute.assert_not_called()
+
+
+def test_resume_requires_opt_in_before_retrying_interrupted_step(tmp_path):
+    from nexus.models.planner import SwarmResult
+
+    plan = decompose_mission("Build a small API", tmp_path)
+    plan.steps[0].status = StepStatus.in_progress
+    MissionStore(tmp_path).save_plan(plan, status="running")
+    result_model = SwarmResult(
+        mission_id=plan.mission_id,
+        status=StepStatus.completed,
+        steps_completed=len(plan.steps),
+        total_steps=len(plan.steps),
+        handoffs_logged=0,
+        summary="resumed",
+    )
+
+    with patch("nexus.cli.main.execute_swarm_plan", return_value=result_model) as execute:
+        result = runner.invoke(app, [
+            "mission-resume", plan.mission_id, "--retry-interrupted", "--path", str(tmp_path)
+        ])
+
+    assert result.exit_code == 0, result.output
+    resumed_plan = execute.call_args.args[0]
+    assert resumed_plan.steps[0].status == StepStatus.pending
