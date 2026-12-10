@@ -86,6 +86,21 @@ def test_python_api_template_generates_runnable_health_endpoint(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+@pytest.mark.parametrize("template", ["python-cli", "python-api"])
+def test_each_template_project_checks_pass_in_isolation(tmp_path, template):
+    preview = preview_project(_brief(), template=template)
+    project = tmp_path / template
+    apply_project_preview(preview, project)
+    env = dict(os.environ, PYTHONPATH=str(project / "src"))
+
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q"], cwd=project, env=env,
+        capture_output=True, text=True, timeout=20,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_clarification_questions_only_report_missing_brief_fields():
     sparse = ProjectBrief(name="Starter", description="A useful app")
     complete = _brief(target_users="Accountants", constraints=["Offline first"])

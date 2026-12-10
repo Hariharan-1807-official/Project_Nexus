@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 class ProjectBrief(BaseModel):
     name: str = Field(min_length=1, max_length=64)
     description: str = Field(min_length=1, max_length=500)
-    stack: str = "python-cli"
+    stack: str = Field(default="python-cli", pattern=r"^python-(cli|api)$")
     package_name: str = ""
     features: list[str] = Field(default_factory=list, max_length=12)
     target_users: str = Field(default="", max_length=240)

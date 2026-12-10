@@ -224,6 +224,7 @@ def project_create(
         brief = ProjectBrief(
             name=name,
             description=description,
+            stack=template,
             features=feature,
             target_users=target_users,
             constraints=constraint,

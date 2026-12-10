@@ -41,10 +41,10 @@ def preview_project(brief: ProjectBrief, template: str = "python-cli") -> Projec
         raise ValueError(f"Unknown template '{template}'. Available templates: {', '.join(available_templates())}.")
 
     package = _package_name(brief)
-    if template == "python-api" and brief.stack == "python-cli":
-        brief = brief.model_copy(update={"stack": template})
-    elif brief.stack != template:
+    if brief.stack not in {"python-cli", template}:
         raise ValueError(f"Brief stack '{brief.stack}' does not match selected template '{template}'.")
+    if brief.stack != template:
+        brief = brief.model_copy(update={"stack": template})
     feature_lines = "\n".join(f"- {feature}" for feature in brief.features) or "- Define the first feature here"
     constraint_lines = "\n".join(f"- {constraint}" for constraint in brief.constraints) or "- None specified"
     architecture = [
@@ -128,6 +128,7 @@ def preview_project(brief: ProjectBrief, template: str = "python-cli") -> Projec
                 f"## Intended users\n\n{brief.target_users or 'To be clarified'}\n\n"
                 f"## Planned features\n\n{feature_lines}\n\n"
                 f"## Constraints\n\n{constraint_lines}\n\n"
+                f"## Stack\n\n`{template}`\n\n"
                 "## Architecture\n\n" + "\n".join(f"- {item}" for item in architecture) + "\n\n"
                 "## Development\n\n"
                 "```powershell\npython -m venv .venv\n.venv\\Scripts\\Activate.ps1\n"
