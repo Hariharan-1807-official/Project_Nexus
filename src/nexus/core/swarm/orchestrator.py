@@ -21,7 +21,7 @@ from nexus.core.warden.prompt import prompt_approval
 from nexus.core.review.reviewer import perform_review
 from nexus.core.memory import Memory
 from nexus.core.missions import MissionStore
-from nexus.core.swarm.contracts import validate_mission_plan
+from nexus.core.swarm.contracts import resolve_step_agent, validate_mission_plan
 from nexus.agents import REGISTRY
 
 console = Console()
@@ -87,7 +87,18 @@ def execute_swarm_plan(
             continue
         step.status = StepStatus.in_progress
         mission_store.save_plan(plan, status="running")
-        agent_name = step.preferred_agent.lower()
+        agent_name, route_message = resolve_step_agent(step, REGISTRY)
+        if agent_name is None:
+            step.status = StepStatus.failed
+            step.output_summary = route_message
+            console.print(f"  [red]✗ Routing failed:[/red] {route_message}")
+            step_results.append((step.description[:40], step.preferred_agent, "✗ no suitable agent"))
+            mission_store.save_plan(plan, status="failed")
+            break
+        if agent_name != step.preferred_agent.lower():
+            console.print(f"  [cyan]↪ Routing:[/cyan] {route_message}")
+            step.preferred_agent = agent_name
+        agent_name = agent_name.lower()
 
         # ── Step header ────────────────────────────────────────────────
         console.print(

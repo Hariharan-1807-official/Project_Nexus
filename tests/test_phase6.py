@@ -24,11 +24,25 @@ from nexus.core.planner.engine import decompose_mission
 from nexus.core.swarm.orchestrator import execute_swarm_plan
 from nexus.core.review.reviewer import perform_review
 from nexus.models.planner import MissionPlan, SwarmResult, ReviewArtifact, ReviewVerdict, StepStatus
-from nexus.models.agent import AgentResult
+from nexus.models.agent import AgentCapabilities, AgentResult, AgentStatus, InvocationMode
 from nexus.models.diagnosis import GitHubIssue
 from nexus.core.memory import Memory
 
 runner = CliRunner()
+
+
+def _ready_fake_agent():
+    agent = MagicMock()
+    agent.status.return_value = AgentStatus.ready
+    agent.capabilities.return_value = AgentCapabilities(
+        repo_reasoning=True,
+        terminal_access=True,
+        multi_file_edit=True,
+        max_context_tokens=100_000,
+        supports_streaming=False,
+        invocation_mode=InvocationMode.cli,
+    )
+    return agent
 
 
 # ===========================================================================
@@ -64,7 +78,7 @@ class TestTC62And65SwarmOrchestration:
         )
         plan = decompose_mission("Create an API endpoint")
         plan.steps = [plan.steps[0].model_copy(update={"preferred_agent": "codex"})]
-        fake_agent = MagicMock()
+        fake_agent = _ready_fake_agent()
         with patch("nexus.core.swarm.orchestrator.REGISTRY", {"codex": lambda: fake_agent}), \
              patch("nexus.core.swarm.orchestrator.prompt_approval", return_value=(False, False)):
             result = execute_swarm_plan(plan, tmp_path)
@@ -106,7 +120,7 @@ class TestTC62And65SwarmOrchestration:
         (nexus_dir / "memory").mkdir()
 
         plan = decompose_mission("Build payment processing flow")
-        fake_agent = MagicMock()
+        fake_agent = _ready_fake_agent()
         fake_agent.run_task.return_value = AgentResult(
             task_id=plan.mission_id,
             agent="codex",
@@ -142,7 +156,7 @@ class TestTC62And65SwarmOrchestration:
         )
         plan = decompose_mission("Build a small API")
         plan.steps = [plan.steps[0].model_copy(update={"preferred_agent": "codex"})]
-        fake_agent = MagicMock()
+        fake_agent = _ready_fake_agent()
         fake_agent.run_task.return_value = AgentResult(
             task_id=plan.mission_id,
             agent="codex",
