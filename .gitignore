@@ -55,5 +55,8 @@ Thumbs.db
 # Nexus Runtime & Project Data (generated locally at runtime)
 .nexus/memory/
 .nexus/project/
+.nexus/missions.sqlite3
+.nexus/missions.sqlite3-wal
+.nexus/missions.sqlite3-shm
 .env
 .env.*

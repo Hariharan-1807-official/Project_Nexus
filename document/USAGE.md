@@ -73,6 +73,9 @@ Creates:
     └── daemon.json         ← background watcher config
 ```
 
+Mission history is stored in the ignored local database `.nexus/missions.sqlite3`.
+It is project-local and is not committed with source code.
+
 ---
 
 ### `nexus agents`
@@ -226,18 +229,27 @@ Try these inside the interactive shell (`nexus` then `NEXUS >`):
 
 ## Build Phases
 
-Nexus is built in phases. Commands available now vs. coming later:
+Current mission planning and history commands:
+
+```powershell
+nexus mission "Build a notes CLI"       # plan and save a mission
+nexus missions                           # list saved missions
+nexus mission-show mission-<id>          # inspect plan, progress, and event count
+nexus swarm "Add a health endpoint"      # plan and execute; persist step transitions
+```
+
+Mission snapshots and transitions are stored in SQLite; each transition appends an event so history survives later updates. Pause/resume and safe retry are still being built. If a process stops during an agent action, Nexus does not yet offer automatic recovery.
+
+See [ROADMAP.md](ROADMAP.md) for the phases and their exit criteria.
+
+Current product status:
 
 | Phase | Status | Commands |
 |---|---|---|
-| Phase 1 — CLI Core | ✅ Complete | `init`, `agents`, `open`, interactive shell |
-| Phase 2 — Agent Abstraction | ✅ Complete | Live status, capability profiles, adapter layer |
-| Phase 3 — Project Intelligence | ✅ Complete | `scan`, `health`, `status`, `explain` |
-| Phase 4 — GitHub + Docker + Diagnostics | ✅ Complete | `issue`, `investigate`, `docker`, `diagnose`, `pr` |
-| Phase 5 — Warden | ✅ Complete | `warden`, `warden set`, capability profiles, audit log |
-| Phase 6 — Planner + Swarm + Review | ✅ Complete | `mission`, `swarm`, `review`, `solve`, AI Router |
-| Phase 7 — Background Daemon | 🔜 Next | `daemon`, background watchers |
-| Phase 8 — IDE Control | 🔜 | `ide`, `ide current` |
+| Phase 0 — Safe execution | ✅ Complete | Warden-gated agent invocations |
+| Phase 1A — Mission history | 🚧 In progress | `mission`, `missions`, `mission-show`, `swarm` |
+| Phase 1B — Recovery | Planned | Pause, resume, retry, interruption handling |
+| Later phases | Planned | See roadmap |
 
 ---
 
@@ -252,7 +264,7 @@ python -m pytest tests/test_phase1.py -v
 python -m pytest tests/test_phase2.py -v
 ```
 
-Current test count: **102 tests, 0 failures.**
+Run `python -m pytest tests/ -q` for the current test count and result.
 
 ---
 
@@ -263,23 +275,38 @@ Project_Nexus/
 ├── document/               ← specs, ADRs, architecture, this file
 ├── src/
 │   └── nexus/
-│       ├── agents/         ← one adapter file per agent
-│       │   ├── base.py     ← Agent base class + PATH resolver
+│       ├── agents/         ← one adapter file per agent (Codex, Antigravity, Kiro, Cursor)
+│       │   ├── base.py     ← Agent base class + real execution pipeline + PATH resolver
 │       │   ├── codex.py
 │       │   ├── antigravity.py
 │       │   ├── kiro.py
 │       │   └── cursor.py
 │       ├── cli/
-│       │   └── main.py     ← all CLI commands + interactive shell
+│       │   └── main.py     ← all 20+ CLI commands + interactive shell + Groq AI router
 │       ├── core/
-│       │   └── scaffold.py ← nexus init logic
-│       └── models/         ← Pydantic schemas (Task, AgentResult, etc.)
+│       │   ├── scaffold.py ← nexus init logic
+│       │   ├── memory.py   ← append-only JSONL memory store
+│       │   ├── missions.py ← SQLite mission state + append-only event history
+│       │   ├── github.py   ← gh CLI issue/PR integration
+│       │   ├── docker.py   ← docker container status
+│       │   ├── diagnostics.py ← cross-source root cause diagnostics engine
+│       │   ├── intelligence/ ← project scanner, health checks, status/explain
+│       │   ├── warden/     ← security policy engine, session approvals, audit trail
+│       │   ├── router/     ← Groq LLM natural language intent router
+│       │   ├── planner/    ← mission plan decomposition engine
+│       │   ├── review/     ← cross-agent git diff peer reviewer
+│       │   └── swarm/      ← multi-agent swarm orchestrator with live Rich progress
+│       └── models/         ← Pydantic schemas (Task, AgentResult, MissionPlan, Warden, etc.)
 ├── tests/
 │   ├── test_phase1.py
-│   └── test_phase2.py
+│   ├── test_phase2.py
+│   ├── test_phase3.py
+│   ├── test_phase4.py
+│   ├── test_phase5.py
+│   └── test_phase6.py
 └── pyproject.toml
 ```
 
 ---
 
-*Last updated: Phase 2 complete.*
+*Last updated: Phase 6 complete (Production Ready).*

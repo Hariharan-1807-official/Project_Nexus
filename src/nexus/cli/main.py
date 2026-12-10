@@ -23,6 +23,7 @@ from nexus.core.intelligence.scanner import scan_and_write
 from nexus.core.intelligence.health import run_health_checks, CheckStatus
 from nexus.core.intelligence.status import get_status, explain_project
 from nexus.core.memory import Memory, EventType
+from nexus.core.missions import MissionStore
 import nexus.core.github as github_mod
 import nexus.core.docker as docker_mod
 from nexus.core.github import fetch_issue, create_pr
@@ -897,7 +898,9 @@ def mission(
 ) -> None:
     """Decompose a high-level goal into structured task steps with assigned agents."""
     root = _resolve_root(project_root)
-    plan = decompose_mission(goal, root)
+    with console.status("[dim]Decomposing goal into structured task steps via AI planner…[/dim]", spinner="dots"):
+        plan = decompose_mission(goal, root)
+    MissionStore(root).save_plan(plan, status="planned")
 
     console.print()
     console.print(f"[bold cyan]Mission Plan [{plan.mission_id}]:[/bold cyan] [bold]{plan.goal}[/bold]")
@@ -921,6 +924,46 @@ def mission(
         )
 
     console.print(table)
+
+
+@app.command()
+def missions(
+    project_root: Optional[Path] = typer.Option(None, "--path", "-p", help="Project root directory"),
+    limit: int = typer.Option(30, "--limit", min=1, max=500, help="Maximum missions to show"),
+) -> None:
+    """List persisted plans and mission runs for this project."""
+    records = MissionStore(_resolve_root(project_root)).list(limit=limit)
+    if not records:
+        console.print("[dim]No saved missions for this project yet. Run `nexus mission <goal>`. [/dim]")
+        return
+    table = Table(box=box.ROUNDED, show_header=True, header_style="bold cyan")
+    table.add_column("Mission ID")
+    table.add_column("Status")
+    table.add_column("Goal")
+    table.add_column("Updated")
+    for record in records:
+        table.add_row(record["mission_id"], record["status"], record["goal"], record["updated_at"][:19])
+    console.print(table)
+
+
+@app.command("mission-show")
+def mission_show(
+    mission_id: str = typer.Argument(..., help="Mission ID from `nexus missions`"),
+    project_root: Optional[Path] = typer.Option(None, "--path", "-p", help="Project root directory"),
+) -> None:
+    """Show a saved mission plan and its event history."""
+    record = MissionStore(_resolve_root(project_root)).get(mission_id)
+    if record is None:
+        console.print(f"[red]Mission not found:[/red] {mission_id}")
+        raise typer.Exit(1)
+    console.print(f"[bold cyan]{record['mission_id']}[/bold cyan] — {record['status']}")
+    console.print(record["goal"])
+    plan = record["plan"]
+    for index, step in enumerate(plan.get("steps", []), 1):
+        console.print(f"  {index}. [{step['status']}] {step['preferred_agent']}: {step['description']}")
+        if step.get("output_summary"):
+            console.print(f"     [dim]{step['output_summary']}[/dim]")
+    console.print(f"[dim]History events: {len(record['events'])}[/dim]")
 
 
 @app.command()

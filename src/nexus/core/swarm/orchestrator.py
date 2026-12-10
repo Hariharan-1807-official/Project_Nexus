@@ -20,6 +20,7 @@ from nexus.core.warden import WardenEngine, PermissionRequest, PermissionState
 from nexus.core.warden.prompt import prompt_approval
 from nexus.core.review.reviewer import perform_review
 from nexus.core.memory import Memory
+from nexus.core.missions import MissionStore
 from nexus.agents import REGISTRY
 
 console = Console()
@@ -46,6 +47,8 @@ def execute_swarm_plan(
     """
     warden = WardenEngine(root)
     mem = Memory(root) if (root / ".nexus").exists() else None
+    mission_store = MissionStore(root)
+    mission_store.save_plan(plan, status="running")
 
     completed_count = 0
     handoffs_count = 0
@@ -61,7 +64,13 @@ def execute_swarm_plan(
     console.print()
 
     for i, step in enumerate(plan.steps, 1):
+        if step.status == StepStatus.completed:
+            completed_count += 1
+            last_agent = step.preferred_agent.lower()
+            last_output = step.output_summary or ""
+            continue
         step.status = StepStatus.in_progress
+        mission_store.save_plan(plan, status="running")
         agent_name = step.preferred_agent.lower()
 
         # ── Step header ────────────────────────────────────────────────
@@ -119,6 +128,7 @@ def execute_swarm_plan(
                 console.print(f"  [{'yellow' if blocked else 'red' if execution_failed else 'green'}]{'⏸' if blocked else '✗' if execution_failed else '✓'}[/{'yellow' if blocked else 'red' if execution_failed else 'green'}] {exec_output}")
                 if execution_failed:
                     step.status = StepStatus.failed
+                    mission_store.save_plan(plan, status="failed")
                     step_results.append((step.description[:40], agent_name, "⏸ blocked" if blocked else "✗ failed"))
                     break
             else:
@@ -126,12 +136,14 @@ def execute_swarm_plan(
                 step.output_summary = f"No adapter registered for '{agent_name}'; step was not executed."
                 console.print(f"  [red]✗[/red] {step.output_summary}")
                 step_results.append((step.description[:40], agent_name, "✗ failed"))
+                mission_store.save_plan(plan, status="failed")
                 break
 
             step.status = StepStatus.completed
             completed_count += 1
             last_output = step.output_summary or ""
             step_results.append((step.description[:40], agent_name, "✓ completed"))
+            mission_store.save_plan(plan, status="running")
 
             # ── Log handoff if switching agents ────────────────────────
             if mem and last_agent and last_agent != agent_name:
@@ -154,6 +166,7 @@ def execute_swarm_plan(
             step.output_summary = f"Blocked by Warden policy: {res.reason}"
             console.print(f"  [red]✗ Warden: DENIED[/red] — {res.reason}")
             step_results.append((step.description[:40], agent_name, "✗ denied"))
+            mission_store.save_plan(plan, status="failed")
             break
 
         else:
@@ -165,6 +178,7 @@ def execute_swarm_plan(
                 f"{step.action_category.value}; execution stopped."
             )
             step_results.append((step.description[:40], agent_name, "⏸ needs approval"))
+            mission_store.save_plan(plan, status="failed")
             break
 
         console.print()  # spacing between steps
@@ -231,7 +245,7 @@ def execute_swarm_plan(
 
     console.print(table)
 
-    return SwarmResult(
+    result = SwarmResult(
         mission_id=plan.mission_id,
         status=overall_status,
         steps_completed=completed_count,
@@ -243,3 +257,5 @@ def execute_swarm_plan(
             f"for mission {plan.mission_id}"
         ),
     )
+    mission_store.save_result(result)
+    return result

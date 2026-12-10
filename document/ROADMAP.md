@@ -2,7 +2,7 @@
 
 This roadmap is based on the current repository and the product goal: help a developer start projects, coordinate coding agents safely, verify changes, and retain useful project knowledge. Phases are ordered by dependency. A phase is complete only when its exit criteria are met and the corresponding changes are committed.
 
-## Phase 0 — Safe, truthful execution (current)
+## Phase 0 — Safe, truthful execution (complete)
 
 **Current foundation:** Typer CLI, agent adapters, Warden policy engine, mission planner, swarm runner, LLM integrations, and pytest suites exist. Warden has allow/deny/approval states, but earlier execution paths treated approval as permission, and a fallback wrote model output directly to disk.
 
@@ -12,11 +12,17 @@ This roadmap is based on the current repository and the product goal: help a dev
 
 **Boundary:** Agent CLIs may have internal powers that Nexus cannot intercept action-by-action. This phase gates invocation and reports that limitation; OS-level process isolation remains future work.
 
-## Phase 1 — Durable missions and recovery
+## Phase 1 — Durable missions and recovery (in progress)
 
-Persist mission plans and step state, approvals, outputs, errors, timestamps, and verification results. Add mission list/show/pause/resume/cancel/history commands. Prefer a transactional store for state transitions, with readable export artifacts under `.nexus/`.
+### 1A — Persistent mission history (implemented)
 
-**Exit criteria:** A mission can resume after process termination without replaying completed steps, and its state can be reconstructed from project data.
+Persist plans, step state, status, results, timestamps, and an append-only event history in a project-local SQLite database. Expose `nexus missions` and `nexus mission-show <id>` so plans and completed/failed work remain inspectable across CLI runs.
+
+### 1B — Safe recovery controls (next)
+
+Add pause/cancel/retry/resume with explicit handling for a process that stopped while an agent was running. A potentially side-effecting interrupted step must be reconciled before it is retried; never replay it silently.
+
+**Exit criteria:** A mission can resume after process termination without replaying completed steps, ambiguous in-flight work is clearly surfaced, and its state can be reconstructed from project data.
 
 ## Phase 2 — Agent contracts and routing
 

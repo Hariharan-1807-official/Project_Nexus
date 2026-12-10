@@ -68,16 +68,16 @@ nexus
 
 | Phase | Scope | Status | Tests |
 |---|---|---|---|
-| Phase 1 — CLI Core | `init`, `agents`, `open`, interactive shell | ✅ Complete | 31 |
-| Phase 2 — Agent Abstraction | 4 adapters, live status, capabilities | ✅ Complete | 70 |
-| Phase 3 — Project Intelligence | `scan`, `health`, `status`, `explain`, memory | ✅ Complete | 53 |
-| Phase 4 — GitHub + Docker + Diagnostics | `issue`, `investigate`, `docker`, `diagnose`, `pr` | ✅ Complete | 13 |
-| Phase 5 — Warden | Capability profiles, approval prompts, audit | ✅ Complete | 14 |
-| Phase 6 — Planner + Swarm + Review | `mission`, `swarm`, `review`, `solve` | 🔜 Next | — |
-| Phase 7 — Daemon | Background watchers, auto-diagnose | 🔜 | — |
-| Phase 8 — IDE Control | `nexus ide` | 🔜 | — |
+| Phase 0 — Safe execution | Warden gates, truthful failures, direct-write removal | ✅ Complete | See current pytest suite |
+| Phase 1A — Mission history | Persisted plans, step state, event history, inspect commands | 🚧 In progress | See current pytest suite |
+| Phase 1B — Recovery | Safe pause, resume, retry, and interruption handling | Planned | — |
+| Phase 2 — Agent contracts | Adapter reliability, capability-aware routing | Planned | — |
+| Phase 3 — Verification | Evidence-based review and project checks | Planned | — |
+| Phase 4 — Project creation | Briefs, blueprints, and starter templates | Planned | — |
+| Phase 5 — Researcher | Source-backed learning and reviewed updates | Planned | — |
+| Phase 6 — Workspace | Dashboard and integrations | Planned | — |
 
-**Total tests: 182 passing** (as of Phase 5 completion)
+See [Development Roadmap](ROADMAP.md) for phase scope and completion criteria.
 
 ---
 
