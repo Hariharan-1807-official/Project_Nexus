@@ -272,7 +272,7 @@ class Agent(ABC):
         task_id: Optional[str] = None,
         cwd: Optional[Path] = None,
         approved_actions: Optional[set] = None,
-    ) -> str:
+    ) -> AgentResult:
         """
         Execute a task step using this agent adapter.
 
@@ -292,22 +292,20 @@ class Agent(ABC):
         task = Task(task_id=task_id or f"task-{self.NAME}-auto", description=description, assigned_agent=self.NAME)
         blocked = self._authorize_agent_actions(task, root, approved_actions)
         if blocked:
-            return blocked
-
-        # Try real CLI execution if binary is installed.
-        exe = self._exe()
-        if exe:
-            res = self.run(
-                task,
-                cwd=root,
-                approved_actions={ActionCategory.execute_commands, ActionCategory.write_source},
+            return AgentResult(
+                task_id=task.task_id,
+                agent=self.NAME,
+                success=False,
+                error=blocked,
             )
-            if res.success:
-                out_str = str(res.output)[:200].replace("\n", " ").strip()
-                return f"[{self.LABEL}] CLI completed successfully | Output: {out_str or '(no output)'}"
-            return f"[{self.LABEL}] CLI failed: {res.error or 'no details provided'}"
 
-        return f"[{self.LABEL}] CLI is unavailable; no changes were made. Install or configure {self._EXECUTABLE}."
+        # Each adapter reports unavailable tools and execution errors using the
+        # same AgentResult contract; callers should never infer status from prose.
+        return self.run(
+            task,
+            cwd=root,
+            approved_actions={ActionCategory.execute_commands, ActionCategory.write_source},
+        )
 
     def _execute_agentic_code_synthesis(
         self,

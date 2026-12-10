@@ -132,16 +132,21 @@ def execute_swarm_plan(
                     f"  [dim]Running {agent_name}…[/dim]",
                     spinner="dots",
                 ):
-                    exec_output = agent_instance.run_task(
+                    agent_result = agent_instance.run_task(
                         step.description,
                         task_id=plan.mission_id,
                         cwd=root,
                         approved_actions={step.action_category},
                     )
-                step.output_summary = exec_output
-                blocked = exec_output.startswith("BLOCKED by Warden")
-                execution_failed = blocked or "CLI failed:" in exec_output or "CLI is unavailable;" in exec_output
-                console.print(f"  [{'yellow' if blocked else 'red' if execution_failed else 'green'}]{'⏸' if blocked else '✗' if execution_failed else '✓'}[/{'yellow' if blocked else 'red' if execution_failed else 'green'}] {exec_output}")
+                blocked = bool(agent_result.error and "BLOCKED by Warden" in agent_result.error)
+                execution_failed = not agent_result.success
+                step.output_summary = (
+                    agent_result.output or agent_result.error or "Agent returned no details."
+                )
+                result_text = (
+                    agent_result.error if execution_failed else agent_result.output
+                ) or "Agent completed with no output."
+                console.print(f"  [{'yellow' if blocked else 'red' if execution_failed else 'green'}]{'⏸' if blocked else '✗' if execution_failed else '✓'}[/{'yellow' if blocked else 'red' if execution_failed else 'green'}] [{agent_result.agent}] {result_text[:240]}")
                 if execution_failed:
                     step.status = StepStatus.failed
                     mission_store.save_plan(plan, status="failed")

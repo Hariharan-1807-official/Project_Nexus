@@ -24,6 +24,7 @@ from nexus.core.planner.engine import decompose_mission
 from nexus.core.swarm.orchestrator import execute_swarm_plan
 from nexus.core.review.reviewer import perform_review
 from nexus.models.planner import MissionPlan, SwarmResult, ReviewArtifact, ReviewVerdict, StepStatus
+from nexus.models.agent import AgentResult
 from nexus.models.diagnosis import GitHubIssue
 from nexus.core.memory import Memory
 
@@ -89,7 +90,8 @@ class TestTC62And65SwarmOrchestration:
         with patch.object(agent, "_exe", return_value="codex.exe"), patch.object(agent, "run") as run:
             result = agent.run_task("Edit src/app.py", task_id="task-1", cwd=tmp_path)
 
-        assert result.startswith("BLOCKED by Warden (write_source)")
+        assert result.success is False
+        assert "BLOCKED by Warden (write_source)" in (result.error or "")
         run.assert_not_called()
 
         from nexus.models.task import Task
@@ -105,7 +107,12 @@ class TestTC62And65SwarmOrchestration:
 
         plan = decompose_mission("Build payment processing flow")
         fake_agent = MagicMock()
-        fake_agent.run_task.return_value = "agent completed task"
+        fake_agent.run_task.return_value = AgentResult(
+            task_id=plan.mission_id,
+            agent="codex",
+            success=True,
+            output="agent completed task",
+        )
         fake_registry = {name: (lambda agent=fake_agent: agent) for name in ("codex", "antigravity", "kiro", "cursor")}
         with patch("nexus.core.swarm.orchestrator.prompt_approval", return_value=(True, False)), \
              patch("nexus.core.swarm.orchestrator.REGISTRY", fake_registry):
@@ -121,6 +128,34 @@ class TestTC62And65SwarmOrchestration:
         assert handoff_file.exists()
         lines = [json.loads(l) for l in handoff_file.read_text(encoding="utf-8").splitlines() if l.strip()]
         assert len(lines) >= 1
+
+    def test_swarm_uses_structured_failure_status_not_error_wording(self, tmp_path):
+        config_dir = tmp_path / ".nexus" / "config"
+        config_dir.mkdir(parents=True)
+        (config_dir / "permissions.json").write_text(
+            json.dumps({"codex": {
+                "read_source": "allow",
+                "write_source": "allow",
+                "execute_commands": "allow",
+            }}),
+            encoding="utf-8",
+        )
+        plan = decompose_mission("Build a small API")
+        plan.steps = [plan.steps[0].model_copy(update={"preferred_agent": "codex"})]
+        fake_agent = MagicMock()
+        fake_agent.run_task.return_value = AgentResult(
+            task_id=plan.mission_id,
+            agent="codex",
+            success=False,
+            error="Unexpected transport response",
+        )
+
+        with patch("nexus.core.swarm.orchestrator.REGISTRY", {"codex": lambda: fake_agent}):
+            result = execute_swarm_plan(plan, tmp_path)
+
+        assert result.status == StepStatus.failed
+        assert result.steps_completed == 0
+        assert "Unexpected transport response" in plan.steps[0].output_summary
 
     def test_cli_swarm_command(self, tmp_path):
         nexus_dir = tmp_path / ".nexus"
